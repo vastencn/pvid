@@ -12,6 +12,7 @@
   function clearClip(resetMasks = false) {
     state.intervalCache = null;
     state.playbackAsset = null;
+    state.bakedSWM = null;
     state.bakedGroups = cfg.updateGroups;
     state.bakedMaxGroups = cfg.maxUpdateGroups;
     state.motionExtractedCount = -1;
@@ -118,6 +119,7 @@
     if (app.editorTimeline && state.frames.every((frame) => frame.data)) {
       const bytes = app.swm.encode(state.grayMode);
       state.playbackAsset = app.swm.read(bytes.buffer);
+      state.bakedSWM = bytes;
     }
   }
 
@@ -172,6 +174,7 @@
     state.bakedMaxGroups = Math.min(clamp(Math.max(cfg.updateGroups, cfg.maxUpdateGroups), 3, 31), cap);
     state.intervalCache = null;
     state.playbackAsset = null;
+    state.bakedSWM = null;
     state.batch = true;
     state.stop = false;
     state.motionRejected =
@@ -260,13 +263,14 @@
       await bakeAll();
       return;
     }
-    state.intervalCache = null;
-    state.playbackAsset = null;
     const first = state.selected;
     if (!state.frames[first].data || (first && !state.frames[first - 1].data)) {
       app.controls.status('Bake all frames before refining the clip.');
       return;
     }
+    state.intervalCache = null;
+    state.playbackAsset = null;
+    state.bakedSWM = null;
     state.clipPlaying = false;
     state.previewPair = null;
     state.batch = true;

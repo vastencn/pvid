@@ -23,12 +23,21 @@
     <script defer src="js/crop.js"></script>
     <script defer src="js/video.js"></script>
     <script defer src="js/editor-timeline.js"></script>
+    <script defer src="js/project.js"></script>
     <script defer src="js/main.js"></script>
   </head>
   <body class="editor-v2">
     <main class="editor-workspace">
       <aside id="controls" aria-label="Settings">
         <section class="editor-bake-actions" aria-label="Baking actions">
+          <details class="project-menu" id="projectMenu">
+            <summary>File</summary>
+            <div class="project-menu-actions">
+              <button type="button" id="openProject">Open project…</button>
+              <button type="button" id="saveProject">Save project…</button>
+            </div>
+          </details>
+          <input id="projectFile" type="file" accept=".swmp,application/octet-stream" hidden />
           <div class="buttons">
             <button class="primary" id="bake">Bake image</button>
             <button id="refine">Refine</button>

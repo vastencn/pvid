@@ -337,11 +337,13 @@
         im.src = url;
         await im.decode();
         setSource(im, im.naturalWidth, im.naturalHeight);
+        return true;
       } finally {
         URL.revokeObjectURL(url);
       }
     } catch (e) {
       app.controls.status('Image load failed: ' + e.message);
+      return false;
     }
   }
 

@@ -680,6 +680,20 @@
   }
 
   app.masks = {
+    getBrush: () => ({ tool: paintTool, radius: brushRadius }),
+    restoreBrush({ tool, radius }) {
+      paintTool = tool;
+      brushRadius = radius;
+      $('toolBrush').classList.toggle('active', tool === 'brush');
+      $('toolErase').classList.toggle('active', tool === 'erase');
+      $('brushSize').value = radius;
+      $('brushSizeVal').textContent = radius;
+    },
+    getFullLayer: (layer) => fullLayers.get(layer),
+    restoreFullLayer: (layer, original) => fullLayers.set(layer, original),
+    restoreMaskSequence: () => {
+      maskSeq = 1 + state.masks.reduce((max, mask) => Math.max(max, mask.id), 0);
+    },
     bindMaskControls,
     selectMask,
     toggleMaskVisibility,

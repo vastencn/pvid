@@ -274,6 +274,7 @@
     const { frames, interval, gray, width: w, height: h, renderHeight: rh } = asset;
     const nf = frames.length;
     app.timeline.clearClip(true);
+    state.bakedSWM = new Uint8Array(buffer);
     state.singleColorImg = state.singleGrayImg = state.singlePaintCanvas = null;
     state.bakedGroups = asset.bakedGroups;
     state.bakedMaxGroups = asset.bakedMaxGroups;

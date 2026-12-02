@@ -116,6 +116,7 @@ const SwarmBaker = (() => {
     intervalCache: null,
     previewPair: null,
     playbackAsset: null,
+    bakedSWM: null,
 
     // Motion and baking
     motionRejected: 0,

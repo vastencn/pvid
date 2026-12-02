@@ -262,6 +262,7 @@
 
   function setBusy(v) {
     state.baking = v;
+    app.project?.syncButtons();
     for (const e of Object.values(inputs)) e.disabled = v;
     for (const { range } of Object.values(modalInputs)) range.disabled = v;
     syncGrayInputs();

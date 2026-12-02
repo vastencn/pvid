@@ -48,6 +48,32 @@
   z-index: 5;
 }
 
+.editor-workspace #controls .project-menu {
+  padding: 0;
+  margin-bottom: 8px;
+  border: 0;
+  background: transparent;
+}
+
+.project-menu summary {
+  width: fit-content;
+  margin: 0;
+  padding: 3px 10px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.project-menu-actions {
+  display: grid;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.project-menu-actions button {
+  text-align: left;
+}
+
 .editor-workspace #controls .control {
   grid-template-columns: minmax(0, 1fr) 78px;
 }

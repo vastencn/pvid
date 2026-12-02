@@ -12,6 +12,7 @@
   app.controls.initializeControls();
   app.masks.bindMaskControls();
   app.crop.bindControls();
+  app.project?.bindControls();
 
   $('openImage').onclick = () => $('imageFile').click();
 
@@ -248,7 +249,9 @@
         playbackRecords: app.stagger.playbackRecords,
         priority: app.priority,
         runContaminationPasses: app.contamination.runContaminationPasses,
+        project: app.project,
       };
+      app.project?.syncButtons();
     } catch (e) {
       console.error(e);
       app.controls.status('Renderer failed: ' + e.message);
