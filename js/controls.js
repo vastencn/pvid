@@ -494,6 +494,7 @@
     ]);
     initializePriorityControls();
     controls('optControls', [
+      ['spatioTemporalSweep', '3D spatiotemporal pre-sweep', 'checkbox'],
       ['multiPass', '3-pass spatiotemporal coarse→fine', 'checkbox'],
       ['voronoiPasses', 'Voronoi Lloyd passes (0 = off)', 'number', 0, 20, 1],
       ['zSort', 'Tier-locked Z-sort large→small', 'checkbox'],
@@ -518,6 +519,7 @@
     const stageBox = $('postStageToggles');
     if (stageBox) {
       for (const [key, label] of [
+        ['spatioTemporalSweep', '3D spatiotemporal pre-sweep'],
         ['flowTrack', 'Flow tracking'],
         ['reclaimOccluded', 'Occluded reclaim'],
         ['contaminationCleanup', 'Contamination cleanup'],

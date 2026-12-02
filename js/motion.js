@@ -403,6 +403,7 @@
     width = 1,
     height = 1,
     relocated = null,
+    preserveBirths = null,
   ) {
     let rejected = 0,
       checked = 0,
@@ -431,7 +432,7 @@
       const originData = state.frames[start]?.data || anchor;
       const a = originData.subarray(k, k + 4),
         b = data.subarray(k, k + 4);
-      if (!a[2] || !b[2]) {
+      if (!b[2] || (!a[2] && !preserveBirths?.[id])) {
         data.fill(0, k, k + 4);
         continue;
       }
@@ -441,6 +442,7 @@
         data.fill(0, k, k + 4);
         continue;
       }
+      if (!a[2]) continue;
       if (a[0] !== b[0] || a[1] !== b[1]) {
         checked++;
         if (relocated?.[id]) flags[id] = 1;

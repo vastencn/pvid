@@ -17,6 +17,7 @@
     state.bakedMaxGroups = cfg.maxUpdateGroups;
     state.motionExtractedCount = -1;
     state.clipPersistMap = state.clipTempVarMap = null;
+    state.spatioTemporalTubes = 0;
     state.frames = [];
     state.selected = 0;
     state.clipPosition = 0;
@@ -196,6 +197,7 @@
     state.bakedSWM = null;
     state.batch = true;
     state.stop = false;
+    state.spatioTemporalTubes = 0;
     state.motionRejected =
       state.motionBorn =
       state.motionChecked =
@@ -222,6 +224,8 @@
       await yieldUI();
       await app.motion.analyzeClipSpatiotemporal();
       if (cfg.flowTrack || state.showMotionOverlay) await app.motionField.computeAllFrameFlows();
+      const sweep = await app.spatiotemporal.runSpatioTemporalPrePass();
+      state.spatioTemporalTubes = sweep?.tubes || 0;
       for (let i = 0; i < state.frames.length; i++) {
         if (state.stop) break;
         state.selected = i;
@@ -237,7 +241,7 @@
           app.images.prepare(i, true);
           state.backend.upload(state.records);
         }
-        await app.optimizer.bake(i > 0);
+        await app.optimizer.bake(i > 0, sweep?.seeds[i]);
         f.data = state.records.slice();
         f.error = state.fitError;
         completed++;
@@ -248,7 +252,10 @@
       }
       await finishBake();
       app.controls.status(
-        `${state.grayMode ? '[GRAY]' : '[COLOR]'} ${state.stop ? 'Stopped' : 'Bake complete'} · ${completed}/${state.frames.length} snapshots · stagger ${state.bakedGroups}–${state.bakedMaxGroups}f · ${state.motionFlowTracked} flow-tracked · ${state.motionRejected} rejected / ${state.motionChecked} moving · ${postProcessingSummary()}`,
+        `${state.grayMode ? '[GRAY]' : '[COLOR]'} ${state.stop ? 'Stopped' : 'Bake complete'} · ${completed}/${state.frames.length} snapshots · stagger ${state.bakedGroups}–${state.bakedMaxGroups}f · ${state.motionFlowTracked} flow-tracked · ${state.motionRejected} rejected / ${state.motionChecked} moving · ${postProcessingSummary()}` +
+          (cfg.spatioTemporalSweep && state.frames.length > 1
+            ? ` · ${state.spatioTemporalTubes} pre-swept tubes`
+            : ''),
       );
     } catch (e) {
       app.controls.status('Clip baking failed: ' + e.message);

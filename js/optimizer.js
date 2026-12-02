@@ -87,7 +87,21 @@
     return { loss, residual, imageLoss, optImageLoss, holeLoss };
   }
 
-  async function bake(refineOnly = false) {
+  function keepsSeed(candidate, seed) {
+    // Refine coverage and color without expanding or moving the validated footprint.
+    return (
+      candidate[0] === seed[0] &&
+      candidate[1] === seed[1] &&
+      candidate[2] >= Math.ceil(seed[2] * 0.75) &&
+      candidate[2] <= seed[2] &&
+      candidate[3] > 0 &&
+      app.images
+        .unpackRGB(candidate[3])
+        .every((channel, index) => Math.abs(channel - ((seed[3] >>> (16 - index * 8)) & 255)) <= 24)
+    );
+  }
+
+  async function bake(refineOnly = false, seedFrame = null) {
     if (!state.source || (state.baking && !state.batch)) return;
     app.controls.setBusy(true);
     if (!state.batch) state.stop = false;
@@ -106,7 +120,19 @@
       const transition = !!state.temporalAnchor;
       if (transition) state.frames[state.selected].flags = new Uint8Array(n);
       if (!refineOnly) state.records = new Uint32Array(n * 4);
-      else {
+      const locked = seedFrame?.locked.slice();
+      if (locked) {
+        for (let i = 0; i < n; i++) {
+          if (!locked[i]) continue;
+          const k = i * 4;
+          const record = seedFrame.data.subarray(k, k + 4);
+          // A downsampled volume can put a seed on the edge of a full-resolution mask.
+          if (app.candidates.isForeground(record[0] / 65535, record[1] / 65535)) state.records.set(record, k);
+          else locked[i] = 0;
+        }
+      }
+      const hasSeeds = locked?.some(Boolean);
+      if (refineOnly) {
         for (let i = 0; i < n; i++) {
           const k = i * 4;
           if (state.records[k + 2] && state.records[k + 3])
@@ -205,6 +231,8 @@
       // 3-PASS SPATIOTEMPORAL COARSE-TO-FINE SEEDING & RELAXATION (Frame 0 / Single Image)
       if (!refineOnly) {
         const splits = cfg.multiPass ? app.stagger.tierSplits(n) : [0, n];
+        const movable = hasSeeds ? Uint8Array.from(locked, (value) => Number(!value)) : null;
+        const sort = cfg.zSort && !hasSeeds;
         const tierNames = [
           'Pass 1/3 (Persistent Max-stagger)',
           'Pass 2/3 (Morphing Mid-stagger)',
@@ -215,9 +243,13 @@
             hi = splits[tIdx + 1];
           const label = cfg.multiPass ? tierNames[tIdx] : 'Placing blobs';
           for (let i = lo; i < hi && !state.stop; i++) {
+            if (locked?.[i]) {
+              done++;
+              continue;
+            }
             const tierField = app.candidates.buildTierField(
               tIdx,
-              i > lo || tIdx > 0 ? state.bestResidual : null,
+              hasSeeds || i > lo || tIdx > 0 ? state.bestResidual : null,
             );
             let best = null,
               bestScore = Infinity,
@@ -254,10 +286,10 @@
             for (let vp = 0; vp < vPasses && !state.stop; vp++) {
               const snap = state.records.slice();
               const tf = app.candidates.buildTierField(tIdx, state.bestResidual);
-              app.candidates.voronoiRelax(state.records, tf, null, lo, hi);
-              if (cfg.zSort) app.candidates.sortRecordsWithinTiers(state.records);
+              app.candidates.voronoiRelax(state.records, tf, movable, lo, hi);
+              if (sort) app.candidates.sortRecordsWithinTiers(state.records);
               const v = score();
-              if ((vp === 0 && cfg.zSort) || v.loss <= current.loss * 1.015) {
+              if ((vp === 0 && sort) || v.loss <= current.loss * 1.015) {
                 current = v;
                 state.bestResidual = v.residual;
               } else state.records.set(snap);
@@ -266,7 +298,7 @@
             }
           }
         }
-        if (cfg.zSort && !state.stop) {
+        if (sort && !state.stop) {
           app.candidates.sortRecordsWithinTiers(state.records);
           current = score();
           state.bestResidual = current.residual;
@@ -283,8 +315,12 @@
         let trackedHere = 0;
         for (const i of scheduledIds) {
           if (state.stop) break;
-          const k = i * 4,
-            span = transitions.get(i);
+          const k = i * 4;
+          if (locked?.[i]) {
+            flowTargetAnchor.set(state.records.subarray(k, k + 4), k);
+            continue;
+          }
+          const span = transitions.get(i);
           if (!span) continue;
           const { start, origin: originRec, maxTravel } = span;
           const traj = app.motionField.traceTrajectory(
@@ -354,7 +390,8 @@
 
         if (vPasses > 0 && !state.stop) {
           const movable = new Uint8Array(n);
-          for (const i of scheduledIds) if (transitions.has(i) && state.records[i * 4 + 2]) movable[i] = 1;
+          for (const i of scheduledIds)
+            if (!locked?.[i] && transitions.has(i) && state.records[i * 4 + 2]) movable[i] = 1;
           for (let vp = 0; vp < vPasses && !state.stop; vp++) {
             const snap = state.records.slice(),
               relaxed = state.records.slice();
@@ -401,7 +438,7 @@
         for (let k = 0; k < order.length && !state.stop; k++) {
           const i = order[k],
             base = state.records.slice(i * 4, i * 4 + 4);
-          if (transition && (!state.temporalAnchor[i * 4 + 2] || !base[2])) {
+          if (transition && (!base[2] || (!state.temporalAnchor[i * 4 + 2] && !locked?.[i]))) {
             done++;
             continue;
           }
@@ -414,6 +451,10 @@
             base[2] === 0
               ? app.candidates.candidateAt(...app.candidates.weightedPoint(tf), i, n, tf)
               : app.candidates.mutate(base, i, pass, span?.origin, span?.maxTravel);
+          if (locked?.[i] && !keepsSeed(c, seedFrame.data.subarray(i * 4, i * 4 + 4))) {
+            done++;
+            continue;
+          }
           if (!c.every((v, j) => v === base[j])) {
             state.records.set(c, i * 4);
             let v = score();
@@ -425,14 +466,14 @@
           done++;
           await update(`GPU refining ${pass + 1}/${cfg.iterations}`);
         }
-        if (!transition && cfg.zSort && pass === Math.floor(cfg.iterations / 2) && !state.stop) {
+        if (!transition && !hasSeeds && cfg.zSort && pass === Math.floor(cfg.iterations / 2) && !state.stop) {
           app.candidates.sortRecordsWithinTiers(state.records);
           current = score();
           state.bestResidual = current.residual;
         }
       }
 
-      if (cfg.iterations > 0 && !state.stop && !transition && cfg.zSort) {
+      if (cfg.iterations > 0 && !state.stop && !transition && !hasSeeds && cfg.zSort) {
         app.candidates.sortRecordsWithinTiers(state.records);
         if (!cfg.reclaimOccluded) current = score();
       }
@@ -446,6 +487,7 @@
           const k = i * 4;
           const base = state.records.slice(k, k + 4);
           done++;
+          if (locked?.[i]) continue;
           if (base[2] && base[3]) {
             state.records.fill(0, k, k + 4);
             const without = score(0);
@@ -498,7 +540,7 @@
           }
           await update(`Reclaiming occluded (${reclaimed} freed → ${reallocated} moved)`);
         }
-        if (!transition && cfg.zSort && reallocated > 0 && !state.stop)
+        if (!transition && !hasSeeds && cfg.zSort && reallocated > 0 && !state.stop)
           app.candidates.sortRecordsWithinTiers(state.records);
         current = score();
         state.bestResidual = current.residual;
@@ -516,6 +558,8 @@
           cfg.maxTravel,
           state.sourceW,
           state.sourceH,
+          null,
+          locked,
         );
         state.motionRejected += result.rejected;
         state.motionChecked += result.checked;
@@ -528,7 +572,7 @@
           if (state.stop) break;
           const k = i * 4;
           done++;
-          if (state.temporalAnchor[k + 2]) continue;
+          if (state.temporalAnchor[k + 2] || (locked?.[i] && state.records[k + 2])) continue;
           const tf = app.candidates.buildTierField(
             app.stagger.tierIndexOf(i, n),
             state.bestResidual,
@@ -568,6 +612,8 @@
           cfg.maxTravel,
           state.sourceW,
           state.sourceH,
+          null,
+          locked,
         );
         current = score();
       }

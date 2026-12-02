@@ -249,6 +249,7 @@
         playbackRecords: app.stagger.playbackRecords,
         priority: app.priority,
         motionField: app.motionField,
+        spatiotemporal: app.spatiotemporal,
         runContaminationPasses: app.contamination.runContaminationPasses,
         holes: app.holes,
         project: app.project,
