@@ -240,13 +240,15 @@
   cursor: pointer;
 }
 
-#depthSpreadSlider {
-  width: 116px;
+#depthSpreadSlider,
+#depthWobbleSlider {
+  width: 96px;
   padding: 0;
   accent-color: var(--accent);
 }
 
-#depthSpreadVal {
+#depthSpreadVal,
+#depthWobbleVal {
   min-width: 30px;
   text-align: right;
   font-variant-numeric: tabular-nums;

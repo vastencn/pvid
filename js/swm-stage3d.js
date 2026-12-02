@@ -330,7 +330,7 @@ globalThis.SWMContainer = (() => {
       view = new T.Camera();
     const swarm = SWMPlayer.createSwarm(T, range);
     const raw = SWMPlayer.createSwarm(T, range);
-    const settings = { fov: 50, depthSpread: 2.2, showFrustum: true, ...options.settings };
+    const settings = { fov: 50, depthSpread: 2.2, depthWobble: 0, showFrustum: true, ...options.settings };
     const camera =
       options.camera ||
       createCamera({

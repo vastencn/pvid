@@ -38,6 +38,11 @@ if(uOffAxis==0){
   return;
 }
 float zRef=uBaseDist+(1.-priority)*uDepthSpread;
+if(uDepthWobble>0.){
+  float harmonic=65.+floor(float(ps&255u)*(70./255.)+.5);
+  float phase=uWobblePhase*harmonic+ph+dot(centerNorm,vec2(5.,3.));
+  zRef=max(uNear*2.,zRef+uDepthWobble*sin(phase));
+}
 vec2 plane=zRef*uTanHalfFov*vec2(uDims.x/uDims.y,1.);
 vec4 viewPos=uView*vec4(xy*plane,-zRef,1.);
 if(viewPos.z>=-uNear){gl_Position=vec4(2.,2.,2.,1.);gl_PointSize=1.;return;}
@@ -52,7 +57,7 @@ gl_PointSize=clamp(scaledDiameter,uPointRange.x,uPointRange.y);}
   const BAKER_VERTEX = `precision highp float; precision highp int;
 uniform sampler2D uA; uniform sampler2D uB; uniform int uCount; uniform int uInner; uniform int uOuter; uniform uint uSeed;
 uniform vec2 uDims; uniform vec2 uPointRange; uniform float uMaxRadius,uCore,uInnerSize,uOuterSize,uInnerRad,uOuterRad,uSpread,uTime,uMix,uSpeed,uAmp,uPulse,uTurns; uniform int uMode,uArms;
-uniform mat4 uView,uProj; uniform int uOffAxis; uniform float uBaseDist,uDepthSpread,uTanHalfFov,uNear;
+uniform mat4 uView,uProj; uniform int uOffAxis; uniform float uBaseDist,uDepthSpread,uDepthWobble,uWobblePhase,uTanHalfFov,uNear;
 out vec3 vColor;
 uint hash(uint x){x^=x>>16u;x*=0x7feb352du;x^=x>>15u;x*=0x846ca68bu;x^=x>>16u;return x;}
 float rand(uint x){return float(hash(x)&0x00ffffffu)/16777216.0;}
@@ -69,7 +74,7 @@ ${SWARM_BODY}
   const INSTANCED_VERTEX = `precision highp float; precision highp int;
 in uvec4 aBlob; uniform float uFrameCursor; uniform int uCount; uniform int uInner; uniform int uOuter; uniform uint uSeed;
 uniform vec2 uDims; uniform vec2 uPointRange; uniform float uMaxRadius,uCore,uInnerSize,uOuterSize,uInnerRad,uOuterRad,uSpread,uTime,uSpeed,uAmp,uPulse,uTurns; uniform int uMode,uArms;
-uniform mat4 uView,uProj; uniform int uOffAxis; uniform float uBaseDist,uDepthSpread,uTanHalfFov,uNear;
+uniform mat4 uView,uProj; uniform int uOffAxis; uniform float uBaseDist,uDepthSpread,uDepthWobble,uWobblePhase,uTanHalfFov,uNear;
 out vec3 vColor;
 uint hash(uint x){x^=x>>16u;x*=0x7feb352du;x^=x>>15u;x*=0x846ca68bu;x^=x>>16u;return x;}
 float rand(uint x){return float(hash(x)&0x00ffffffu)/16777216.0;}
@@ -445,6 +450,19 @@ ${SWARM_BODY}
   }
 
   const identity = Float32Array.of(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1);
+  const wobbleRate = 1.35 / 100;
+  const wobblePeriod = (2 * Math.PI) / wobbleRate;
+
+  function wobbleUniforms(settings, animTime, offAxis) {
+    const amplitude = offAxis ? (settings.depthWobble ?? 0) : 0;
+    // Integer per-dot harmonics make every particle continuous across the same phase wrap.
+    const time = amplitude > 0 ? animTime % wobblePeriod : 0;
+    return {
+      uDepthWobble: amplitude,
+      uWobblePhase: (time < 0 ? time + wobblePeriod : time) * wobbleRate,
+    };
+  }
+
   function uniforms(settings, dims, gray, animTime, camera, range, instances) {
     const c = settings;
     return {
@@ -477,6 +495,7 @@ ${SWARM_BODY}
       uProj: camera?.projection || identity,
       uBaseDist: camera?.baseDist ?? 2,
       uDepthSpread: camera?.depth ?? 0,
+      ...wobbleUniforms(c, animTime, camera?.enabled),
       uTanHalfFov: camera?.tanHalfFov ?? 0,
       uNear: camera?.near ?? 0.04,
     };
@@ -622,6 +641,7 @@ ${SWARM_BODY}
     BAKER_VERTEX,
     INSTANCED_VERTEX,
     POINT_FRAG,
+    wobbleUniforms,
     schedule: { blobSpan, scheduled, legacyScheduled, storedCount, startOfTarget, q12 },
   };
 })();

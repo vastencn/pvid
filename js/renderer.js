@@ -32,6 +32,7 @@
       uProj: camera.projection,
       uBaseDist: app.camera.baseDistance,
       uDepthSpread: camera.depth,
+      ...SWMPlayer.wobbleUniforms(cfg, t, camera.enabled),
       uTanHalfFov: camera.tanHalfFov,
       uNear: app.camera.near,
       uCount: count,

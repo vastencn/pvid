@@ -76,6 +76,7 @@ const SwarmBaker = (() => {
     holeTolerance: 0.35,
     fov: 50,
     depthSpread: 2.2,
+    depthWobble: 0.25,
     showFrustum: true,
   };
 

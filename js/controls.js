@@ -74,8 +74,10 @@
     }
     for (const [k, el] of Object.entries(stageInputs)) el.checked = !!cfg[k];
     for (const key of Object.keys(modalInputs)) syncModalInput(key);
-    const depth = $('depthSpreadVal');
-    if (depth) depth.textContent = cfg.depthSpread.toFixed(2);
+    for (const key of ['depthSpread', 'depthWobble']) {
+      const value = $(key + 'Val');
+      if (value) value.textContent = cfg[key].toFixed(2);
+    }
   }
 
   function syncModalInput(key) {
@@ -548,14 +550,22 @@
     }
     const depth = $('depthSpreadSlider');
     if (depth) {
+      const wobble = $('depthWobbleSlider');
       const fov = $('camFovInput');
       const frustum = $('showFrustumToggle');
-      Object.assign(inputs, { depthSpread: depth, fov, showFrustum: frustum });
-      depth.oninput = () => {
-        cfg.depthSpread = depth.valueAsNumber;
-        $('depthSpreadVal').textContent = cfg.depthSpread.toFixed(2);
-        state.dirty = true;
-      };
+      Object.assign(inputs, { fov, showFrustum: frustum });
+      for (const [key, slider] of [
+        ['depthSpread', depth],
+        ['depthWobble', wobble],
+      ]) {
+        inputs[key] = slider;
+        const value = $(key + 'Val');
+        slider.oninput = () => {
+          cfg[key] = slider.valueAsNumber;
+          value.textContent = cfg[key].toFixed(2);
+          state.dirty = true;
+        };
+      }
       fov.onchange = () => {
         const value = fov.valueAsNumber;
         cfg.fov = Number.isFinite(value)
