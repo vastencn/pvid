@@ -97,14 +97,15 @@
         mx,
       );
     if (cfg.radiusPolicy === 'uniform') return clamp((mn + mx) * 0.5, mn, mx);
-    let ix = clamp(Math.round(x * (state.refW - 1)), 0, state.refW - 1),
+    const ix = clamp(Math.round(x * (state.refW - 1)), 0, state.refW - 1),
       iy = clamp(Math.round((1 - y) * (state.refH - 1)), 0, state.refH - 1),
-      e = state.sourceEdge?.[iy * state.refW + ix] || 0;
+      gi = iy * state.refW + ix,
+      prio = state.priorityMap ? state.priorityMap[gi] : 0.5;
     return clamp(
       nom *
-        (1 + cfg.uniformTolerance * (0.45 - e * 2.1)) *
-        (1 + cfg.complexityBias * (0.85 - 1.35 * (state.complexityMap?.[iy * state.refW + ix] || 0))) *
-        (0.7 + state.random() * 0.7),
+        (1 + cfg.uniformTolerance * 0.55 * (1 - prio)) *
+        (1.35 - 0.85 * prio) *
+        (0.75 + state.random() * 0.55),
       mn,
       mx,
     );
@@ -114,7 +115,8 @@
     if (!state.foreground) return false;
     const xx = clamp(Math.round(x * (state.refW - 1)), 0, state.refW - 1),
       yy = clamp(Math.round(y * (state.refH - 1)), 0, state.refH - 1);
-    return !!state.foreground[(state.refH - 1 - yy) * state.refW + xx];
+    const i = (state.refH - 1 - yy) * state.refW + xx;
+    return !!state.foreground[i] && (!state.priorityMap || state.priorityMap[i] > 0);
   }
 
   function candidateAt(x, y, i, n, fallbackMap = state.importance) {

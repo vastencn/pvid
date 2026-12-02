@@ -109,7 +109,7 @@
     renderTracks();
   }
 
-  function createTrack(label, action, videoTrack = false, toggleVisibility = null) {
+  function createTrack(label, action, videoTrack = false, toggleVisibility = null, openSettings = null) {
     const row = document.createElement('div');
     row.className = 'editor-track' + (videoTrack ? ' editor-video-track' : '');
     const header = document.createElement('div');
@@ -124,6 +124,17 @@
       visibility.onclick = toggleVisibility;
       header.append(visibility);
     }
+    let settings;
+    if (openSettings) {
+      settings = document.createElement('button');
+      settings.type = 'button';
+      settings.className = 'editor-settings-btn';
+      settings.setAttribute('aria-label', 'Base priority settings');
+      settings.title = 'Base priority settings';
+      settings.textContent = '⚙';
+      settings.onclick = openSettings;
+      header.append(settings);
+    }
     const heading = document.createElement('button');
     heading.type = 'button';
     heading.className = 'editor-track-name';
@@ -134,7 +145,7 @@
     body.className = 'editor-track-body';
     row.append(header, body);
     $('frameGrid').append(row);
-    return { heading, visibility, body };
+    return { heading, visibility, settings, body };
   }
 
   function createSpan(className, label, start, end, action) {
@@ -237,15 +248,17 @@
       frameButtons = [button];
     }
     if (state.source || state.singleColorImg || frames[0]?.imgColor) {
-      const { heading, visibility, body } = createTrack(
+      const openSettings = (event) => app.controls.togglePriorityModal(undefined, event.currentTarget);
+      const { heading, visibility, settings, body } = createTrack(
         'Base priority',
-        togglePriority,
+        openSettings,
         false,
         togglePriority,
+        openSettings,
       );
-      const span = createSpan('editor-priority-span', 'Heatmap', 0, 1, togglePriority);
+      const span = createSpan('editor-priority-span', 'Heatmap settings', 0, 1, openSettings);
       body.append(span);
-      priorityTrack = { heading, visibility, span };
+      priorityTrack = { heading, visibility, settings, span };
     }
     for (const mask of masks) {
       const select = () => app.masks.selectMask(mask.id);
@@ -300,8 +313,11 @@
       button.setAttribute('aria-pressed', i === state.selected && !state.activeMaskId),
     );
     if (priorityTrack) {
-      for (const button of [priorityTrack.heading, priorityTrack.visibility, priorityTrack.span])
-        button.setAttribute('aria-pressed', state.showPriorityOverlay);
+      priorityTrack.visibility.setAttribute('aria-pressed', state.showPriorityOverlay);
+      for (const button of [priorityTrack.heading, priorityTrack.settings, priorityTrack.span]) {
+        button.setAttribute('aria-expanded', state.priorityModalOpen);
+        button.setAttribute('aria-controls', 'priorityModal');
+      }
       priorityTrack.span.classList.toggle('is-hidden-layer', !state.showPriorityOverlay);
     }
     for (const { heading, visibility, span, selectSpan, id } of maskButtons) {

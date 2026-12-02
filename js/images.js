@@ -220,6 +220,8 @@
     state.importance = maps.importance;
     state.sourceEdge = maps.sourceEdge;
     state.complexityMap = maps.complexityMap;
+    state.priorityMap = maps.priorityMap;
+    state.foregroundIndices = state.foregroundIndices.filter((i) => maps.priorityMap[i] > 0);
     if (updateCanvas) app.masks.drawSourceDisplay();
   }
 

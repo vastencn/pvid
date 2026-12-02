@@ -53,6 +53,8 @@ const SwarmBaker = (() => {
     motionSensitivity: 0.65,
     maxTravel: 12,
     motionSampleCount: 7,
+    priorityThreshold: 8,
+    edgeBlur: 4,
     complexityBias: 1,
     lumaWeight: 0,
     chromaWeight: 0,
@@ -94,6 +96,7 @@ const SwarmBaker = (() => {
     masks: [],
     priorityModifiers: [],
     showPriorityOverlay: false,
+    priorityModalOpen: false,
     activeMaskId: null,
     editRevision: 0,
 
@@ -145,6 +148,7 @@ const SwarmBaker = (() => {
     foregroundIndices: [],
     sourceEdge: null,
     complexityMap: null,
+    priorityMap: null,
 
     // Playback and optimizer controls
     budgetBaseBlobs: defaults.count,

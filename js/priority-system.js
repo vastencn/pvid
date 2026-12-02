@@ -7,108 +7,151 @@
   const { cfg } = state;
   const { clamp } = app.util;
 
+  function boxBlurField(src, w, h, radiusPx) {
+    const r = Math.round(radiusPx);
+    if (r <= 0) return src;
+    const tmp = new Float32Array(w * h),
+      out = new Float32Array(w * h),
+      inv = 1 / (2 * r + 1);
+    for (let y = 0; y < h; y++) {
+      const row = y * w;
+      let acc = src[row] * (r + 1);
+      for (let dx = 1; dx <= r; dx++) acc += src[row + Math.min(w - 1, dx)];
+      for (let x = 0; x < w; x++) {
+        tmp[row + x] = acc * inv;
+        acc += src[row + Math.min(w - 1, x + r + 1)] - src[row + Math.max(0, x - r)];
+      }
+    }
+    for (let x = 0; x < w; x++) {
+      let acc = tmp[x] * (r + 1);
+      for (let dy = 1; dy <= r; dy++) acc += tmp[Math.min(h - 1, dy) * w + x];
+      for (let y = 0; y < h; y++) {
+        out[y * w + x] = acc * inv;
+        acc += tmp[Math.min(h - 1, y + r + 1) * w + x] - tmp[Math.max(0, y - r) * w + x];
+      }
+    }
+    return out;
+  }
+
   function buildFrameMaps(w, h, reference, foreground) {
     const np = w * h;
     const weights = new Float32Array(np),
-      importance = new Float32Array(np),
-      sourceEdge = new Float32Array(np),
+      rawEdge = new Float32Array(np),
       detail = new Float32Array(np),
-      values = [];
-    for (let y = 0; y < h; y++) {
-      for (let x = 0; x < w; x++) {
-        const i = y * w + x,
-          k = i * 4,
-          l = (y * w + Math.max(0, x - 1)) * 4,
-          r = (y * w + Math.min(w - 1, x + 1)) * 4,
-          b = (Math.max(0, y - 1) * w + x) * 4,
-          t = (Math.min(h - 1, y + 1) * w + x) * 4;
-        let edge = 0,
-          curv = 0;
-        if (state.grayMode) {
-          edge = Math.abs(reference[l] - reference[r]) + Math.abs(reference[b] - reference[t]);
-          curv =
-            Math.abs(2 * reference[k] - reference[l] - reference[r]) +
-            Math.abs(2 * reference[k] - reference[b] - reference[t]);
-          sourceEdge[i] = edge / 510;
-          detail[i] = (0.35 * edge) / 510 + (0.65 * curv) / 1020;
-        } else {
-          for (let ch = 0; ch < 3; ch++) {
-            edge +=
-              Math.abs(reference[l + ch] - reference[r + ch]) +
-              Math.abs(reference[b + ch] - reference[t + ch]);
-            curv +=
-              Math.abs(2 * reference[k + ch] - reference[l + ch] - reference[r + ch]) +
-              Math.abs(2 * reference[k + ch] - reference[b + ch] - reference[t + ch]);
-          }
-          sourceEdge[i] = edge / 1530;
-          detail[i] = (0.35 * edge) / 1530 + (0.65 * curv) / 3060;
-        }
-      }
-    }
-    const local = new Float32Array(np);
-    for (let y = 0; y < h; y++) {
-      for (let x = 0; x < w; x++) {
-        let acc = 0;
-        for (let dy = -2; dy <= 2; dy++)
-          for (let dx = -2; dx <= 2; dx++)
-            acc += detail[clamp(y + dy, 0, h - 1) * w + clamp(x + dx, 0, w - 1)];
-        const i = y * w + x;
-        local[i] = acc / 25;
-        if (foreground[i]) values.push(local[i]);
-      }
-    }
-    values.sort((a, b) => a - b);
-    const scaleDetail = Math.max(0.008, values[Math.floor(values.length * 0.9)] || 0);
-    const complexityMap = new Float32Array(np),
-      lumaW = cfg.lumaWeight,
-      chromaW = state.grayMode ? 0 : cfg.chromaWeight;
-    let sum = 0;
+      activeMask = new Uint8Array(np),
+      thresh = cfg.priorityThreshold;
+
     for (let i = 0; i < np; i++) {
-      const c = Math.min(1, local[i] / scaleDetail),
-        bias = cfg.complexityBias,
-        boost = 1 - bias + bias * (0.12 + 3.88 * c * c);
-      complexityMap[i] = c;
-      if (foreground[i]) {
-        const k = i * 4,
-          pr = reference[k],
-          pg = reference[k + 1],
-          pb = reference[k + 2],
-          lum = state.grayMode ? pr / 255 : (0.2126 * pr + 0.7152 * pg + 0.0722 * pb) / 255,
-          chr = state.grayMode ? 0 : (Math.max(pr, pg, pb) - Math.min(pr, pg, pb)) / 255,
-          colorBoost = 1 + lumaW * lum * 2 + chromaW * chr * 2.5;
-        weights[i] = (1 + cfg.edgeWeight * sourceEdge[i] * 3) * boost * colorBoost;
-        importance[i] = (0.07 + sourceEdge[i] * 4) * boost * colorBoost;
+      if (!foreground[i]) continue;
+      const k = i * 4,
+        level = state.grayMode ? reference[k] : Math.max(reference[k], reference[k + 1], reference[k + 2]);
+      if (level > thresh) activeMask[i] = 1;
+    }
+
+    const channels = state.grayMode ? 1 : 3;
+    const useLocalContrast = cfg.lumaWeight === 0;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = y * w + x;
+        if (!activeMask[i]) continue;
+        const left = y * w + Math.max(0, x - 1);
+        const right = y * w + Math.min(w - 1, x + 1);
+        const bottom = Math.max(0, y - 1) * w + x;
+        const top = Math.min(h - 1, y + 1) * w + x;
+        let edge = 0,
+          curvature = 0,
+          peak = 28;
+        for (let ch = 0; ch < channels; ch++) {
+          const center = reference[i * 4 + ch];
+          const l = activeMask[left] ? reference[left * 4 + ch] : 0;
+          const r = activeMask[right] ? reference[right * 4 + ch] : 0;
+          const b = activeMask[bottom] ? reference[bottom * 4 + ch] : 0;
+          const t = activeMask[top] ? reference[top * 4 + ch] : 0;
+          peak = Math.max(peak, center, l, r, b, t);
+          edge += Math.abs(l - r) + Math.abs(b - t);
+          curvature += Math.abs(2 * center - l - r) + Math.abs(2 * center - b - t);
+        }
+        const scale = 2 * channels * (useLocalContrast ? peak : 255);
+        rawEdge[i] = edge / scale;
+        detail[i] = (0.4 * edge + 0.3 * curvature) / scale;
+      }
+    }
+
+    const sourceEdge = boxBlurField(rawEdge, w, h, cfg.edgeBlur);
+    const local = boxBlurField(detail, w, h, cfg.edgeBlur);
+
+    const edgeValues = [],
+      compValues = [];
+    for (let i = 0; i < np; i++) {
+      if (activeMask[i]) {
+        edgeValues.push(sourceEdge[i]);
+        compValues.push(local[i]);
+      }
+    }
+    edgeValues.sort((a, b) => a - b);
+    compValues.sort((a, b) => a - b);
+    const scaleEdge = Math.max(0.01, edgeValues[Math.floor(edgeValues.length * 0.92)] || 0),
+      scaleDetail = Math.max(0.008, compValues[Math.floor(compValues.length * 0.9)] || 0);
+
+    const complexityMap = new Float32Array(np),
+      priorityMap = new Float32Array(np),
+      lumaW = cfg.lumaWeight,
+      chromaW = state.grayMode ? 0 : cfg.chromaWeight,
+      edgeW = cfg.edgeWeight,
+      compBias = cfg.complexityBias;
+
+    let maxP = 1e-6;
+    for (let i = 0; i < np; i++) {
+      if (!activeMask[i]) {
+        sourceEdge[i] = 0;
+        continue;
+      }
+      const eNorm = Math.min(1, sourceEdge[i] / scaleEdge),
+        cNorm = Math.min(1, local[i] / scaleDetail);
+      sourceEdge[i] = eNorm;
+      complexityMap[i] = cNorm;
+
+      const k = i * 4,
+        pr = reference[k],
+        pg = reference[k + 1],
+        pb = reference[k + 2],
+        lum = state.grayMode ? pr / 255 : (0.2126 * pr + 0.7152 * pg + 0.0722 * pb) / 255,
+        chr = state.grayMode ? 0 : (Math.max(pr, pg, pb) - Math.min(pr, pg, pb)) / 255;
+
+      // Flat 1.0 snap-on base for ALL above-threshold pixels regardless of darkness; sliders add regional boosts!
+      const p = 1 + edgeW * eNorm + compBias * cNorm * 2 + lumaW * lum * 2 + chromaW * chr * 2.5;
+      priorityMap[i] = p;
+      if (p > maxP) maxP = p;
+    }
+
+    let sum = 0;
+    const invMax = 1 / maxP;
+    for (let i = 0; i < np; i++) {
+      if (activeMask[i]) {
+        const normP = priorityMap[i] * invMax;
+        priorityMap[i] = normP;
+        weights[i] = 0.25 + 3.75 * normP * normP;
       } else {
-        weights[i] = 1;
-        importance[i] = 0;
+        priorityMap[i] = 0;
+        weights[i] = foreground[i] ? 0.05 : 1;
       }
       sum += weights[i];
     }
     weights.sum = sum;
-    return { weights, importance, sourceEdge, complexityMap };
+    return { weights, importance: priorityMap, sourceEdge, complexityMap, priorityMap };
   }
 
   function evaluateBasePriority(w = state.refW, h = state.refH) {
-    const np = w * h,
-      base = new Float32Array(np);
-    let maxVal = 1e-6;
-    for (let i = 0; i < np; i++) {
-      if (!state.foreground[i]) continue;
-      const v = state.importance[i] + 0.15 * state.complexityMap[i] + 0.05;
-      base[i] = v;
-      if (v > maxVal) maxVal = v;
-    }
-    const inv = 1 / maxVal;
-    for (let i = 0; i < np; i++) base[i] *= inv;
-    return base;
+    if (state.priorityMap && state.priorityMap.length === w * h) return state.priorityMap;
+    return new Float32Array(w * h);
   }
 
   const heatScratch = document.createElement('canvas');
   let heatSource;
 
   function renderHeatmap(w = state.refW, h = state.refH) {
-    if (!w || !h || !state.foreground) return null;
-    if (heatSource === state.importance && heatScratch.width === w && heatScratch.height === h)
+    if (!w || !h || !state.priorityMap) return null;
+    if (heatSource === state.priorityMap && heatScratch.width === w && heatScratch.height === h)
       return heatScratch;
     if (heatScratch.width !== w || heatScratch.height !== h) {
       heatScratch.width = w;
@@ -124,8 +167,8 @@
       for (let x = 0; x < w; x++) {
         const gi = srcRow + x,
           k = (dstRow + x) * 4;
-        if (!state.foreground[gi]) continue;
-        const v = clamp(Math.pow(base[gi], 0.65), 0, 1);
+        if (base[gi] <= 0) continue;
+        const v = clamp(base[gi], 0, 1);
         let r, g, b;
         if (v < 0.25) {
           const t = v * 4;
@@ -155,7 +198,7 @@
       }
     }
     ctx.putImageData(im, 0, 0);
-    heatSource = state.importance;
+    heatSource = state.priorityMap;
     return heatScratch;
   }
 
@@ -250,14 +293,10 @@
       priorityMap = existingRecords
         ? computeUnaddressedPriority(existingRecords, frameIdx, residualField)
         : state.importance;
-    let total = 0;
     for (let i = 0; i < np; i++) {
-      if (!state.foreground[i]) continue;
-      const base = existingRecords
-        ? priorityMap[i]
-        : residualField
-          ? residualField[i] * 8 + priorityMap[i] * 0.25
-          : priorityMap[i] + 0.05;
+      const priority = priorityMap[i];
+      if (priority <= 0) continue;
+      const base = existingRecords ? priority : priority * (residualField ? 0.25 + residualField[i] * 8 : 1);
       let w = base;
       if (cfg.multiPass) {
         const edge = state.sourceEdge[i],
@@ -265,11 +304,7 @@
           pers = hasClipStats ? state.clipPersistMap[i] : 1 - comp * 0.7,
           tvar = hasClipStats ? state.clipTempVarMap[i] : comp;
         if (tier === 0) {
-          w =
-            (residualField && !existingRecords ? 0.45 + residualField[i] * 6 : base) *
-            (0.08 + pers * 2.4) *
-            (1.15 - 0.65 * edge) *
-            (1.05 - 0.85 * tvar);
+          w = base * (0.08 + pers * 2.4) * (1.15 - 0.65 * edge) * (1.05 - 0.85 * tvar);
         } else if (tier === 1) {
           w = base * (0.35 + 0.9 * tvar + 0.6 * pers);
         } else {
@@ -277,10 +312,6 @@
         }
       }
       out[i] = base > 0 ? Math.max(1e-5, w) : 0;
-      total += out[i];
-    }
-    if (!existingRecords && total <= 1e-4) {
-      for (const i of state.foregroundIndices) out[i] = 1;
     }
     return existingRecords ? out : applyModifiers(out, frameIdx);
   }

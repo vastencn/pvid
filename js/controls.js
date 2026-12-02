@@ -8,6 +8,20 @@
   const { cfg, inputs, defaults } = state;
 
   const { $, clamp } = app.util;
+  const modalInputs = {};
+  let previewPending = false;
+  let modalOpener;
+
+  const priorityDefs = [
+    ['priorityThreshold', 'Non-black threshold', 'number', 0, 64, 1],
+    ['edgeBlur', 'Edge region blur (px)', 'number', 0, 24, 1],
+    ['edgeWeight', 'Edge / detail boost', 'number', 0, 8, 0.1],
+    ['complexityBias', 'Complexity boost', 'number', 0, 2, 0.05],
+    ['lumaWeight', 'Brightness priority', 'number', 0, 4, 0.1],
+    ['chromaWeight', 'Color chroma priority', 'number', 0, 4, 0.1],
+    ['uniformTolerance', 'Low-priority size spread', 'number', 0, 2, 0.05],
+    ['priorityOpacity', 'Heatmap opacity', 'number', 0.05, 1, 0.05],
+  ];
 
   function controls(container, defs) {
     for (const [key, label, type, a, b, step] of defs) {
@@ -57,10 +71,18 @@
       if (e.type === 'checkbox') e.checked = cfg[k];
       else e.value = cfg[k];
     }
+    for (const key of Object.keys(modalInputs)) syncModalInput(key);
+  }
+
+  function syncModalInput(key) {
+    const input = modalInputs[key];
+    if (!input) return;
+    input.range.value = cfg[key];
+    input.value.textContent = cfg[key];
   }
 
   function syncGrayInputs() {
-    for (const input of [inputs.saturation, inputs.chromaWeight]) {
+    for (const input of [inputs.saturation, inputs.chromaWeight, modalInputs.chromaWeight?.range]) {
       if (input) input.disabled = state.baking || state.grayMode;
     }
   }
@@ -193,6 +215,7 @@
 
   function onSetting(k) {
     if (state.baking) return;
+    syncModalInput(k);
     if (k === 'count') state.budgetBaseBlobs = cfg.count;
     if (k === 'updateGroups' && cfg.maxUpdateGroups < cfg.updateGroups) {
       cfg.maxUpdateGroups = cfg.updateGroups;
@@ -219,6 +242,8 @@
         'renderW',
         'blurScale',
         'blurMode',
+        'priorityThreshold',
+        'edgeBlur',
         'edgeWeight',
         'complexityBias',
         'lumaWeight',
@@ -238,6 +263,7 @@
   function setBusy(v) {
     state.baking = v;
     for (const e of Object.values(inputs)) e.disabled = v;
+    for (const { range } of Object.values(modalInputs)) range.disabled = v;
     syncGrayInputs();
     for (const k of [
       'openImage',
@@ -277,6 +303,75 @@
       app.timeline.updateClipUI();
       updateStaggerBox();
     } else app.editorTimeline?.syncTransport();
+  }
+
+  function togglePriorityModal(open = !state.priorityModalOpen, opener) {
+    const modal = $('priorityModal');
+    if (!modal || (open && (state.baking || state.extracting || !state.source))) return;
+    if (open === state.priorityModalOpen) return;
+    state.priorityModalOpen = open;
+    modal.hidden = !open;
+    if (open) {
+      modalOpener = opener;
+      state.clipPlaying = false;
+      state.showPriorityOverlay = true;
+      app.timeline.updateClipUI();
+      app.images.prepare(state.selected, true);
+      modalInputs.priorityThreshold.range.focus();
+    } else if (modalOpener?.isConnected) modalOpener.focus();
+    app.editorTimeline.renderTracks();
+  }
+
+  function initializePriorityControls() {
+    const grid = $('priorityModalControls');
+    if (!grid) {
+      controls(
+        'optControls',
+        priorityDefs.filter(([key]) => ['edgeWeight', 'complexityBias', 'uniformTolerance'].includes(key)),
+      );
+      return;
+    }
+    controls('priorityControls', priorityDefs);
+    for (const [key, label, , min, max, step] of priorityDefs) {
+      const row = document.createElement('label');
+      row.className = 'priority-slider-row';
+      const title = document.createElement('span');
+      title.textContent = label;
+      const range = document.createElement('input');
+      range.type = 'range';
+      range.min = min;
+      range.max = max;
+      range.step = step;
+      range.dataset.priority = key;
+      const value = document.createElement('output');
+      modalInputs[key] = { range, value };
+      range.oninput = () => {
+        if (state.baking || state.extracting) return;
+        cfg[key] = range.valueAsNumber;
+        inputs[key].value = cfg[key];
+        syncModalInput(key);
+        if (key !== 'priorityOpacity') {
+          if (previewPending) return;
+          previewPending = true;
+          requestAnimationFrame(() => {
+            previewPending = false;
+            if (state.source && !state.baking && !state.extracting) app.images.prepare(state.selected, true);
+          });
+        } else if (state.source) app.masks.drawSourceDisplay();
+      };
+      range.onchange = () => {
+        if (state.baking || state.extracting) return;
+        state.fitError = null;
+        state.dirty = true;
+        metrics();
+      };
+      row.append(title, range, value);
+      grid.append(row);
+    }
+    $('closePriorityModal').onclick = () => togglePriorityModal(false);
+    $('priorityModal').onkeydown = (event) => {
+      if (event.key === 'Escape') togglePriorityModal(false);
+    };
   }
 
   function setSourceButtons() {
@@ -362,19 +457,7 @@
       ['saturation', 'Saturation', 'number', 0, 2, 0.05],
       ['contrast', 'Contrast', 'number', 0, 2, 0.05],
     ]);
-    const priorityPanel = $('priorityControls');
-    controls(priorityPanel ? 'priorityControls' : 'optControls', [
-      ['complexityBias', 'Complexity allocation (0 = off)', 'number', 0, 1, 0.05],
-      ['edgeWeight', 'Edge importance', 'number', 0, 8, 0.1],
-      ['uniformTolerance', 'Uniform-region bias', 'number', 0, 2, 0.05],
-    ]);
-    if (priorityPanel) {
-      controls('priorityControls', [
-        ['lumaWeight', 'Brightness priority', 'number', 0, 4, 0.1],
-        ['chromaWeight', 'Color chroma priority', 'number', 0, 4, 0.1],
-        ['priorityOpacity', 'Heatmap opacity', 'number', 0.05, 1, 0.05],
-      ]);
-    }
+    initializePriorityControls();
     controls('optControls', [
       ['multiPass', '3-pass spatiotemporal coarse→fine', 'checkbox'],
       ['voronoiPasses', 'Voronoi Lloyd passes (0 = off)', 'number', 0, 20, 1],
@@ -418,5 +501,6 @@
     applyGrayModeSwitch,
     setBusy,
     setSourceButtons,
+    togglePriorityModal,
   };
 })(SwarmBaker);

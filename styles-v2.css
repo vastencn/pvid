@@ -6,7 +6,7 @@
   --muted: #a1aab8;
   --accent: #8de0c7;
   --playhead: #ffd183;
-  --track-label: 110px;
+  --track-label: 132px;
 }
 
 .editor-v2 h2 {
@@ -153,6 +153,7 @@
 }
 
 .editor-timeline {
+  position: relative;
   grid-column: 1 / -1;
   min-height: 0;
   display: flex;
@@ -160,6 +161,63 @@
   padding: 0;
   overflow: hidden;
   background: #171b23;
+}
+
+.priority-modal {
+  position: absolute;
+  inset: 0;
+  z-index: 12;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 14px;
+  background: rgba(20, 25, 34, 0.97);
+  border-top: 2px solid var(--accent);
+  overflow: auto;
+}
+
+.priority-modal[hidden] {
+  display: none;
+}
+
+.priority-modal-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.priority-modal-head button {
+  margin-left: auto;
+}
+
+.priority-modal-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 8px 18px;
+}
+
+.priority-slider-row {
+  display: grid;
+  grid-template-columns: minmax(90px, 1fr) minmax(60px, 1.1fr) 36px;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text);
+}
+
+.priority-slider-row input {
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  accent-color: var(--accent);
+}
+
+.priority-slider-row output {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+  font-size: 11px;
 }
 
 .editor-transport {
@@ -239,7 +297,8 @@
   color: var(--accent);
 }
 
-.editor-vis-btn {
+.editor-vis-btn,
+.editor-settings-btn {
   flex: 0 0 22px;
   width: 22px;
   height: 22px;
@@ -282,7 +341,8 @@
   border-radius: 50%;
 }
 
-.editor-vis-btn[aria-pressed='true'] {
+.editor-vis-btn[aria-pressed='true'],
+.editor-settings-btn[aria-expanded='true'] {
   color: var(--accent);
   border-color: #4a6b65;
 }
@@ -423,7 +483,7 @@
   border-color: #6b8e78;
 }
 
-.editor-priority-span[aria-pressed='true'] {
+.editor-priority-span[aria-expanded='true'] {
   border-color: var(--playhead);
   color: #fff;
 }
@@ -494,6 +554,6 @@
   }
 
   .editor-v2 {
-    --track-label: 86px;
+    --track-label: 118px;
   }
 }

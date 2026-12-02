@@ -289,6 +289,7 @@
     state.reference = null;
     state.weights = null;
     state.importance = null;
+    state.priorityMap = null;
     state.bestResidual = null;
     state.importedDims = { h: rh, bw: asset.config.renderW, bh: rh };
     state.records = frames[0].data.slice();
