@@ -95,6 +95,23 @@
   margin-top: 8px;
 }
 
+.post-stage-toggles {
+  display: grid;
+  gap: 4px;
+  margin-top: 8px;
+  padding-top: 7px;
+  border-top: 1px solid var(--border);
+}
+
+.post-stage-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text);
+  cursor: pointer;
+}
+
 .editor-viewer,
 .editor-inspector {
   border: 1px solid var(--border);

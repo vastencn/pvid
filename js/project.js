@@ -227,6 +227,11 @@
         );
       settings[key] = value;
     }
+    // Older projects used zero passes to turn off both cleanup and reallocation.
+    if (settings.contaminationPasses === 0 && manifest.settings.postContamFill === undefined)
+      settings.postContamFill = false;
+    if (settings.contaminationPasses === 0 && manifest.settings.contaminationCleanup === undefined)
+      settings.contaminationCleanup = false;
 
     const baked = manifest.baked === null ? null : new Uint8Array(await asset(manifest.baked).arrayBuffer());
     const playback = baked ? app.swm.read(baked.buffer) : null;

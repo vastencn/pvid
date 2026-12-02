@@ -162,6 +162,22 @@
     if (!state.clipPlaying) state.dirty = true;
   }
 
+  async function finishBake() {
+    if (state.stop) return;
+    const { evicted, reallocated } = await app.contamination.runContaminationPasses();
+    state.contaminationEvicted = evicted;
+    state.contaminationReallocated = reallocated;
+    if (!state.stop && cfg.makeHoles) state.holesCleared = await app.holes.runMakeHolesClip();
+    if (!state.stop) capturePlayback();
+  }
+
+  function postProcessingSummary() {
+    return (
+      `${state.contaminationEvicted} evicted · ${state.contaminationReallocated} reallocated` +
+      (cfg.makeHoles ? ` · ${state.holesCleared} adjusted by Make holes` : '')
+    );
+  }
+
   async function bakeAll() {
     if (state.videoFile && state.motionExtractedCount !== cfg.motionSampleCount) {
       state.stop = false;
@@ -188,6 +204,7 @@
       state.motionFlowTracked =
       state.contaminationEvicted =
       state.contaminationReallocated =
+      state.holesCleared =
         0;
     state.clipPlaying = false;
     state.previewPair = null;
@@ -229,14 +246,9 @@
           `Baked ${completed}/${state.frames.length} (${state.grayMode ? 'gray' : 'color'}, ${state.masks.length} mask(s) preserved)`;
         if (state.stop) break;
       }
-      if (!state.stop) {
-        const { evicted, reallocated } = await app.contamination.runContaminationPasses();
-        state.contaminationEvicted = evicted;
-        state.contaminationReallocated = reallocated;
-      }
-      if (!state.stop) capturePlayback();
+      await finishBake();
       app.controls.status(
-        `${state.grayMode ? '[GRAY]' : '[COLOR]'} ${state.stop ? 'Stopped' : 'Bake complete'} · ${completed}/${state.frames.length} snapshots · stagger ${state.bakedGroups}–${state.bakedMaxGroups}f · ${state.motionFlowTracked} flow-tracked · ${state.motionRejected} rejected / ${state.motionChecked} moving · ${state.contaminationEvicted} evicted · ${state.contaminationReallocated} reallocated`,
+        `${state.grayMode ? '[GRAY]' : '[COLOR]'} ${state.stop ? 'Stopped' : 'Bake complete'} · ${completed}/${state.frames.length} snapshots · stagger ${state.bakedGroups}–${state.bakedMaxGroups}f · ${state.motionFlowTracked} flow-tracked · ${state.motionRejected} rejected / ${state.motionChecked} moving · ${postProcessingSummary()}`,
       );
     } catch (e) {
       app.controls.status('Clip baking failed: ' + e.message);
@@ -287,6 +299,7 @@
       state.motionFlowTracked =
       state.contaminationEvicted =
       state.contaminationReallocated =
+      state.holesCleared =
         0;
     app.controls.setBusy(true);
     let completed = first - 1;
@@ -313,14 +326,9 @@
         completed = i;
         app.masks.renderGrid();
       }
-      if (!state.stop) {
-        const { evicted, reallocated } = await app.contamination.runContaminationPasses();
-        state.contaminationEvicted = evicted;
-        state.contaminationReallocated = reallocated;
-      }
-      if (!state.stop) capturePlayback();
+      await finishBake();
       app.controls.status(
-        `${state.grayMode ? '[GRAY]' : '[COLOR]'} ${state.stop ? 'Stopped' : 'Refine complete'} · stagger ${state.bakedGroups}–${state.bakedMaxGroups}f · ${state.motionFlowTracked} flow-tracked · ${state.motionRejected} rejected · ${state.contaminationEvicted} evicted · ${state.contaminationReallocated} reallocated`,
+        `${state.grayMode ? '[GRAY]' : '[COLOR]'} ${state.stop ? 'Stopped' : 'Refine complete'} · stagger ${state.bakedGroups}–${state.bakedMaxGroups}f · ${state.motionFlowTracked} flow-tracked · ${state.motionRejected} rejected · ${postProcessingSummary()}`,
       );
     } catch (e) {
       app.controls.status('Refine failed: ' + e.message);

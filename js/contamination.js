@@ -236,6 +236,8 @@
         return { zeroNextEnd: !activeTarget && becomesOccluded(candidate, start, end) ? end : -1 };
       if (
         !activeTarget ||
+        !cfg.contaminationCleanup ||
+        cfg.contaminationPasses <= 0 ||
         !(kills[end][id] || becomesOccluded(candidate, start, end)) ||
         !transitionIsClean(candidate, new Uint32Array(4), f, start, end, probes, threshold)
       )
@@ -264,16 +266,20 @@
     }
   }
 
-  async function reallocate(frames, schedule, kills, fadeStops, threshold, progress) {
-    let allocated = 0;
-    const nf = frames.length,
-      n = schedule[0].length,
-      sampleCache = new Map();
-    const samples = (start, end) => {
+  function cacheSpanSamples(nf) {
+    const sampleCache = new Map();
+    return (start, end) => {
       const key = start * nf + end;
       if (!sampleCache.has(key)) sampleCache.set(key, app.motion.spanSamples(start, end));
       return sampleCache.get(key);
     };
+  }
+
+  async function reallocate(frames, schedule, kills, fadeStops, threshold, progress) {
+    let allocated = 0;
+    const nf = frames.length,
+      n = schedule[0].length,
+      samples = cacheSpanSamples(nf);
     for (let f = 0; f < nf && !state.stop; f++) {
       holdFrame(frames, schedule, f);
       const frame = frames[f];
@@ -387,7 +393,9 @@
   }
 
   async function runContaminationPasses() {
-    const passes = cfg.contaminationPasses;
+    const cleanup = cfg.contaminationCleanup && cfg.contaminationPasses > 0;
+    const fill = cfg.postContamFill;
+    const passes = cleanup ? cfg.contaminationPasses : Number(fill);
     const frames = state.frames;
     const counts = { evicted: 0, reallocated: 0 };
     if (
@@ -403,22 +411,28 @@
       state.intervalCache = null;
       const progress = (frame, allocating) => {
         const fraction = frame / frames.length;
-        $('progress').value = (pass + (allocating ? 0.4 + fraction * 0.6 : fraction * 0.4)) / passes;
+        const scanShare = cleanup && fill ? 0.4 : Number(cleanup);
+        $('progress').value =
+          (pass + (allocating ? scanShare + fraction * (1 - scanShare) : fraction * scanShare)) / passes;
         app.controls.status(
           `Contamination pass ${pass + 1}/${passes}: ${allocating ? 'reallocating' : 'scanning'} frame ${frame}/${frames.length}`,
         );
       };
-      const kills = await scanTimeline(frames, schedule, cfg.contaminationThreshold, progress);
+      const kills = cleanup
+        ? await scanTimeline(frames, schedule, cfg.contaminationThreshold, progress)
+        : frames.map(() => new Uint8Array(schedule[0].length));
       if (state.stop) break;
       const evicted = kills.reduce((sum, frame) => sum + frame.reduce((count, flag) => count + flag, 0), 0);
-      const hasFreeSlot = schedule.some((row, frame) =>
-        row.some(
-          (owner, id) =>
-            owner === frame &&
-            !fadeStops[frame][id] &&
-            !isActive(frames[frame].data.subarray(id * 4, id * 4 + 4)),
-        ),
-      );
+      const hasFreeSlot =
+        fill &&
+        schedule.some((row, frame) =>
+          row.some(
+            (owner, id) =>
+              owner === frame &&
+              !fadeStops[frame][id] &&
+              !isActive(frames[frame].data.subarray(id * 4, id * 4 + 4)),
+          ),
+        );
       if (!evicted && !hasFreeSlot) {
         app.controls.log(`Contamination pass ${pass + 1}/${passes}: no forward contaminants or free slots.`);
         break;
@@ -436,14 +450,19 @@
             frame.flags[id] = 0;
           });
         });
-        const allocated = await reallocate(
-          frames,
-          schedule,
-          kills,
-          fadeStops,
-          cfg.contaminationThreshold,
-          progress,
-        );
+        let allocated = 0;
+        if (fill) {
+          allocated = await reallocate(
+            frames,
+            schedule,
+            kills,
+            fadeStops,
+            cfg.contaminationThreshold,
+            progress,
+          );
+        } else {
+          await enforceTimelineTransitions(frames, schedule, cacheSpanSamples(frames.length));
+        }
         if (state.stop) break;
         counts.evicted += evicted;
         counts.reallocated += allocated;
@@ -462,5 +481,15 @@
     return counts;
   }
 
-  app.contamination = { vicinityColorMismatch, runContaminationPasses };
+  app.contamination = {
+    vicinityColorMismatch,
+    buildSchedule,
+    findNext,
+    transitionStart,
+    holdFrame,
+    enforceTimelineTransitions,
+    cacheSpanSamples,
+    validTransition,
+    runContaminationPasses,
+  };
 })(SwarmBaker);

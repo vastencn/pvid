@@ -66,8 +66,13 @@ const SwarmBaker = (() => {
     voronoiPasses: 5,
     zSort: true,
     flowTrack: true,
+    reclaimOccluded: true,
+    contaminationCleanup: true,
+    postContamFill: true,
     contaminationPasses: 1,
     contaminationThreshold: 0.32,
+    makeHoles: true,
+    holeTolerance: 0.35,
   };
 
   const cfg = { ...defaults },
@@ -133,6 +138,7 @@ const SwarmBaker = (() => {
     motionFlowTracked: 0,
     contaminationEvicted: 0,
     contaminationReallocated: 0,
+    holesCleared: 0,
     clipPersistMap: null,
     clipTempVarMap: null,
     batch: false,

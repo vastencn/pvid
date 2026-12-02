@@ -19,6 +19,7 @@
     <script defer src="js/blob-candidates.js"></script>
     <script defer src="js/optimizer.js"></script>
     <script defer src="js/contamination.js"></script>
+    <script defer src="js/holes.js"></script>
     <script defer src="js/swm.js"></script>
     <script defer src="js/timeline.js"></script>
     <script defer src="js/crop.js"></script>
@@ -75,6 +76,12 @@
             <button id="savePNG">Save PNG</button>
             <label><input id="grayModeToggle" type="checkbox" /> Grayscale</label>
           </div>
+          <div
+            id="postStageToggles"
+            class="post-stage-toggles"
+            role="group"
+            aria-label="Post-processing stages"
+          ></div>
           <input id="swmFile" type="file" accept=".swm,application/octet-stream" hidden />
         </section>
         <details open>

@@ -12,13 +12,14 @@
   let readBuffer = null,
     flowTargetAnchor = null;
 
-  function score(temporalWeight = cfg.temporal) {
+  function score(temporalWeight = cfg.temporal, holeField = null) {
     const n = state.refW * state.refH;
     if (!readBuffer || readBuffer.length !== n * 4) readBuffer = new Uint8Array(n * 4);
     state.backend.upload(state.records);
     let loss = 0,
-      rawLoss = 0;
-    const residual = new Float32Array(n),
+      rawLoss = 0,
+      holeLoss = 0;
+    const residual = holeField ? null : new Float32Array(n),
       lw = state.lossWeights || state.weights,
       phases = cfg.phaseSamples;
     for (let j = 0; j < phases; j++) {
@@ -26,16 +27,20 @@
       const out = state.backend.render(state.records, t, app.renderer.dimensions());
       state.backend.read(out, readBuffer);
       let sum = 0,
-        rawSum = 0;
+        rawSum = 0,
+        bleed = 0;
       if (state.grayMode) {
         for (let i = 0; i < n; i++) {
           const k = i * 4,
             dy = readBuffer[k] - state.reference[k],
             baseE = (dy * dy) / 65025,
             e = baseE * lw[i];
-          sum += e;
           rawSum += baseE * state.weights[i];
-          if (state.foreground[i]) residual[i] += e / phases;
+          const foreground = state.foreground[i];
+          if (!holeField || foreground) sum += e;
+          if (foreground && residual) residual[i] += e / phases;
+          if (holeField?.[i] && readBuffer[k] > 2)
+            bleed += (0.35 + 0.65 * Math.sqrt(readBuffer[k] / 255)) * holeField[i];
         }
       } else {
         for (let i = 0; i < n; i++) {
@@ -47,13 +52,19 @@
             dBG = db - dg,
             baseE = (dr * dr + dg * dg + db * db + 1.25 * (dRG * dRG + dBG * dBG)) / (3 * 65025),
             e = baseE * lw[i];
-          sum += e;
           rawSum += baseE * state.weights[i];
-          if (state.foreground[i]) residual[i] += e / phases;
+          const foreground = state.foreground[i];
+          if (!holeField || foreground) sum += e;
+          if (foreground && residual) residual[i] += e / phases;
+          if (holeField?.[i]) {
+            const level = Math.max(readBuffer[k], readBuffer[k + 1], readBuffer[k + 2]);
+            if (level > 2) bleed += (0.35 + 0.65 * Math.sqrt(level / 255)) * holeField[i];
+          }
         }
       }
       loss += sum / lw.sum / phases;
       rawLoss += rawSum / state.weights.sum / phases;
+      holeLoss += bleed / lw.sum / phases;
     }
     const imageLoss = rawLoss,
       optImageLoss = loss;
@@ -73,13 +84,14 @@
       loss += (temporalWeight * penalty) / Math.max(1, nb);
     }
     state.evaluations++;
-    return { loss, residual, imageLoss, optImageLoss };
+    return { loss, residual, imageLoss, optImageLoss, holeLoss };
   }
 
   async function bake(refineOnly = false) {
     if (!state.source || (state.baking && !state.batch)) return;
     app.controls.setBusy(true);
     if (!state.batch) state.stop = false;
+    if (!state.frames.length) state.holesCleared = 0;
     state.evaluations = 0;
     state.fitError = null;
     flowTargetAnchor = null;
@@ -154,7 +166,7 @@
       let total =
           (refineOnly ? 0 : n) +
           (cfg.multiPass && !refineOnly ? vPasses * 3 : vPasses) +
-          activeCount * (cfg.iterations + (cfg.iterations > 0 ? 1 : 0)) +
+          activeCount * (cfg.iterations + (cfg.reclaimOccluded && cfg.iterations > 0 ? 1 : 0)) +
           (transition ? scheduledIds.length : 0),
         done = 0;
 
@@ -420,8 +432,11 @@
         }
       }
 
-      if (cfg.iterations > 0 && !state.stop) {
-        if (!transition && cfg.zSort) app.candidates.sortRecordsWithinTiers(state.records);
+      if (cfg.iterations > 0 && !state.stop && !transition && cfg.zSort) {
+        app.candidates.sortRecordsWithinTiers(state.records);
+        if (!cfg.reclaimOccluded) current = score();
+      }
+      if (cfg.reclaimOccluded && cfg.iterations > 0 && !state.stop) {
         current = score(0);
         state.bestResidual = current.residual;
         let reclaimed = 0,
@@ -557,6 +572,10 @@
         current = score();
       }
 
+      if (!state.frames.length && cfg.makeHoles && !state.stop) {
+        state.holesCleared = await app.holes.runMakeHolesSingle();
+        if (state.holesCleared) current = score(0);
+      }
       state.fitError = current.imageLoss;
       state.hasFit = true;
       if (app.project && !state.frames.length && !state.stop) state.bakedSWM = app.swm.encode(state.grayMode);
@@ -566,7 +585,8 @@
       app.controls.metrics();
       $('progress').value = 1;
       app.controls.status(
-        `${modeTag} ${state.stop ? 'Stopped' : 'Bake complete'} · ${(performance.now() - started).toFixed(1)} s · ${state.evaluations.toLocaleString()} evaluations`,
+        `${modeTag} ${state.stop ? 'Stopped' : 'Bake complete'} · ${(performance.now() - started).toFixed(1)} s · ${state.evaluations.toLocaleString()} evaluations` +
+          (!state.frames.length && cfg.makeHoles ? ` · ${state.holesCleared} adjusted by Make holes` : ''),
       );
       app.controls.log(
         `${modeTag} Fit ${(Math.sqrt(state.fitError) * 100).toFixed(2)}% RMSE · ${n} blobs · ${96 + n * (state.grayMode ? 6 : 7)} B (keyframe)`,

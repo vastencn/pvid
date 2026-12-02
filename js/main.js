@@ -250,6 +250,7 @@
         priority: app.priority,
         motionField: app.motionField,
         runContaminationPasses: app.contamination.runContaminationPasses,
+        holes: app.holes,
         project: app.project,
       };
       app.project?.syncButtons();

@@ -9,6 +9,7 @@
 
   const { $, clamp } = app.util;
   const modalInputs = {};
+  const stageInputs = {};
   let previewPending = false;
   let modalOpener;
 
@@ -71,6 +72,7 @@
       if (e.type === 'checkbox') e.checked = cfg[k];
       else e.value = cfg[k];
     }
+    for (const [k, el] of Object.entries(stageInputs)) el.checked = !!cfg[k];
     for (const key of Object.keys(modalInputs)) syncModalInput(key);
   }
 
@@ -216,6 +218,16 @@
   function onSetting(k) {
     if (state.baking) return;
     syncModalInput(k);
+    if (stageInputs[k]) stageInputs[k].checked = !!cfg[k];
+    if (k === 'contaminationCleanup' && cfg.contaminationCleanup && cfg.contaminationPasses === 0) {
+      cfg.contaminationPasses = 1;
+      if (inputs.contaminationPasses) inputs.contaminationPasses.value = 1;
+    } else if (k === 'contaminationPasses') {
+      cfg.contaminationCleanup = cfg.contaminationPasses > 0;
+      if (inputs.contaminationCleanup) inputs.contaminationCleanup.checked = cfg.contaminationCleanup;
+      if (stageInputs.contaminationCleanup)
+        stageInputs.contaminationCleanup.checked = cfg.contaminationCleanup;
+    }
     if (k === 'count') state.budgetBaseBlobs = cfg.count;
     if (k === 'updateGroups' && cfg.maxUpdateGroups < cfg.updateGroups) {
       cfg.maxUpdateGroups = cfg.updateGroups;
@@ -280,6 +292,7 @@
     state.baking = v;
     app.project?.syncButtons();
     for (const e of Object.values(inputs)) e.disabled = v;
+    for (const el of Object.values(stageInputs)) el.disabled = v;
     for (const { range } of Object.values(modalInputs)) range.disabled = v;
     syncGrayInputs();
     for (const k of [
@@ -485,6 +498,7 @@
       ['voronoiPasses', 'Voronoi Lloyd passes (0 = off)', 'number', 0, 20, 1],
       ['zSort', 'Tier-locked Z-sort large→small', 'checkbox'],
       ['flowTrack', 'Scale+flow advect moving blobs', 'checkbox'],
+      ['reclaimOccluded', 'Reclaim occluded blobs', 'checkbox'],
       ['initTrials', 'Candidates / new blob', 'number', 1, 12, 1],
       ['iterations', 'Refinement passes', 'number', 0, 50, 1],
       ['mutation', 'Mutation scale', 'number', 0.05, 2, 0.05],
@@ -494,9 +508,40 @@
       ['motionSensitivity', 'Motion-path sensitivity (0 = off)', 'number', 0, 1, 0.05],
       ['maxTravel', 'Base max travel (% diag / 3f)', 'number', 0, 100, 1],
       ['motionSampleCount', 'Intermediate video frames / interval', 'number', 0, 32, 1],
+      ['contaminationCleanup', 'Contamination cleanup pass', 'checkbox'],
+      ['postContamFill', 'Post-contamination fill-in', 'checkbox'],
       ['contaminationPasses', 'Contamination cleanup passes', 'number', 0, 5, 1],
       ['contaminationThreshold', 'Vicinity contamination cutoff', 'number', 0.1, 0.85, 0.02],
+      ['makeHoles', 'Make holes (clean black areas)', 'checkbox'],
+      ['holeTolerance', 'Make holes bleed tolerance', 'number', 0, 1, 0.05],
     ]);
+    const stageBox = $('postStageToggles');
+    if (stageBox) {
+      for (const [key, label] of [
+        ['flowTrack', 'Flow tracking'],
+        ['reclaimOccluded', 'Occluded reclaim'],
+        ['contaminationCleanup', 'Contamination cleanup'],
+        ['postContamFill', 'Post-contamination fill-in'],
+        ['makeHoles', 'Make holes (black areas)'],
+      ]) {
+        const row = document.createElement('label');
+        row.className = 'post-stage-item';
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.dataset.stage = key;
+        cb.onchange = () => {
+          if (state.baking || state.extracting) return;
+          cfg[key] = cb.checked;
+          if (inputs[key]) inputs[key].checked = cb.checked;
+          onSetting(key);
+        };
+        stageInputs[key] = cb;
+        const txt = document.createElement('span');
+        txt.textContent = label;
+        row.append(cb, txt);
+        stageBox.append(row);
+      }
+    }
     syncInputs();
     $('matchBudgetBtn').onclick = () => {
       if (state.baking || state.extracting) return;
