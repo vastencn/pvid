@@ -9,46 +9,7 @@
 
   const { $ } = app.util;
 
-  const VERT = `precision highp float; precision highp int;
-uniform sampler2D uA; uniform sampler2D uB; uniform int uCount; uniform int uInner; uniform int uOuter; uniform uint uSeed;
-uniform vec2 uDims; uniform vec2 uPointRange; uniform float uMaxRadius,uCore,uInnerSize,uOuterSize,uInnerRad,uOuterRad,uSpread,uTime,uMix,uSpeed,uAmp,uPulse,uTurns; uniform int uMode,uArms;
-uniform mat4 uView,uProj; uniform int uOffAxis; uniform float uBaseDist,uDepthSpread,uTanHalfFov,uNear;
-out vec3 vColor;
-uint hash(uint x){x^=x>>16u;x*=0x7feb352du;x^=x>>15u;x*=0x846ca68bu;x^=x>>16u;return x;}
-float rand(uint x){return float(hash(x)&0x00ffffffu)/16777216.0;}
-vec4 bytes(sampler2D s,int x){return floor(texelFetch(s,ivec2(x,0),0)*255.0+0.5);}
-void main(){int id=gl_VertexID;int b=id%uCount;int p=id/uCount;
-vec4 axy=bytes(uA,b*3),bxy=bytes(uB,b*3);vec4 ar=bytes(uA,b*3+1),br=bytes(uB,b*3+1);vec4 meta=bytes(uA,b*3+2);
-vec2 ac=vec2(axy.x+axy.y*256.,axy.z+axy.w*256.)/65535.;vec2 bc=vec2(bxy.x+bxy.y*256.,bxy.z+bxy.w*256.)/65535.;
-float ra=ar.x,rb=br.x;vec3 ca=ar.yzw/255.,cb=br.yzw/255.;float span=max(1.,mod(meta.y,32.));float f=clamp((meta.x+uMix)/span,0.,1.);bool teleport=meta.y>=32.;
-if(teleport&&ra>0.&&rb>0.){if(f<1./3.){f*=3.;rb=0.;}else if(f<2./3.){gl_Position=vec4(2.,2.,2.,1.);gl_PointSize=1.;return;}else{f=(f-2./3.)*3.;ra=0.;}}
-else if(ra>0.&&rb==0.){f=clamp(f*span,0.,1.);}else if(ra==0.&&rb>0.){f=clamp(f*span-(span-1.),0.,1.);}
-if(ra==0.){ac=bc;ca=cb;}if(rb==0.){bc=ac;cb=ca;}float radius=mix(ra,rb,f)/255.;vec2 centerNorm=mix(ac,bc,f);vColor=mix(ca,cb,f);
-if(radius<=0.||all(equal(vColor,vec3(0.)))){gl_Position=vec4(2.,2.,2.,1.);gl_PointSize=1.;return;}
-uint bs=hash(uint(b)^uSeed);uint ps=hash(bs^uint(p)*0x9e3779b9u);float phase=rand(bs)*6.2831853;float ph=rand(ps)*6.2831853;float t=uTime*uSpeed;float r=0.;float theta=0.;float sizeRatio=uCore;float fr=0.;bool core=p==0;
-if(!core){bool inner=p<=uInner;int j=inner?p-1:p-uInner-1;int n=inner?uInner:uOuter;fr=(float(j)+.5)/max(float(n),1.);r=inner?sqrt(fr)*uInnerRad:sqrt(mix(uInnerRad*uInnerRad,uOuterRad*uOuterRad,fr));theta=float(j)*2.39996323+phase+(rand(ps+11u)-.5)*.34;sizeRatio=inner?uInnerSize:uOuterSize;sizeRatio*=.8+.4*rand(ps+29u);}
-vec2 off=vec2(0.);if(!core){if(uMode==1){float arm=float((p-1)%max(uArms,1));theta=phase+arm*6.2831853/float(max(uArms,1))+r*uTurns*6.2831853+t*(.6+.55/(.35+r))+(rand(ps+7u)-.5)*.45;r*=1.+uAmp*.4*sin(t*.9+ph);}else if(uMode==2){r*=1.+uPulse*sin(t*2.+phase);theta+=uAmp*.4*sin(t+ph);}else if(uMode==3){theta+=uAmp*(1.7*sin(t*(.5+rand(ps+17u))+ph)+.7*sin(t*2.1-ph));r*=1.+uAmp*.65*sin(t*1.4+ph);}else{theta+=uAmp*.7*sin(t*1.4+ph);r*=1.+uAmp*.5*sin(t*.91+ph);}off=vec2(cos(theta),sin(theta))*r*uSpread;}else if(uMode==2){sizeRatio*=1.+uPulse*.28*sin(t*2.+phase);}
-float shortSide=min(uDims.x,uDims.y);float radiusPx=radius*uMaxRadius*shortSide;vec2 d=off*radiusPx;vec2 center=vec2(centerNorm.x,1.-centerNorm.y)*uDims;vec2 xy=(center+d)/uDims*2.-1.;float diameter=2.*radiusPx*sizeRatio;if(diameter<.35){gl_Position=vec4(2.,2.,2.,1.);gl_PointSize=1.;return;}
-float priority=(float(id)+.5)/float(max(uCount*(1+uInner+uOuter),1));
-// Use the original rasterization and depth ordering at Home and when scoring the fit.
-if(uOffAxis==0){
-  gl_Position=vec4(xy,.9-1.8*priority,1.);
-  gl_PointSize=clamp(diameter,uPointRange.x,uPointRange.y);
-  return;
-}
-float zRef=uBaseDist+(1.-priority)*uDepthSpread;
-vec2 plane=zRef*uTanHalfFov*vec2(uDims.x/uDims.y,1.);
-vec4 viewPos=uView*vec4(xy*plane,-zRef,1.);
-if(viewPos.z>=-uNear){gl_Position=vec4(2.,2.,2.,1.);gl_PointSize=1.;return;}
-float scaledDiameter=diameter*zRef/-viewPos.z;
-if(scaledDiameter<.35){gl_Position=vec4(2.,2.,2.,1.);gl_PointSize=1.;return;}
-gl_Position=uProj*viewPos;
-// Keep priority stable for coincident points on the zero-depth plane.
-if(uDepthSpread==0.)gl_Position.z+=.0001*(1.-priority)*gl_Position.w;
-gl_PointSize=clamp(scaledDiameter,uPointRange.x,uPointRange.y);}
-`;
-
-  const POINT_FRAG = `precision highp float; uniform int uShape,uGray; in vec3 vColor; out vec4 fragColor; void main(){if(uShape==1){vec2 p=gl_PointCoord-.5;if(dot(p,p)>.25)discard;}fragColor=vec4(uGray==1?vec3(dot(vColor,vec3(.2126,.7152,.0722))):vColor,1.);}`;
+  const { BAKER_VERTEX: VERT, POINT_FRAG } = SWMPlayer;
 
   function dimensions() {
     const aspect = state.sourceW / state.sourceH;
@@ -118,6 +79,9 @@ gl_PointSize=clamp(scaledDiameter,uPointRange.x,uPointRange.y);}
   }
 
   class NativeBackend {
+    clearSWM() {
+      this.swarm?.clear();
+    }
     constructor(canvas) {
       this.canvas = canvas;
       const gl = canvas.getContext('webgl2', {
@@ -253,6 +217,24 @@ gl_PointSize=clamp(scaledDiameter,uPointRange.x,uPointRange.y);}
       gl.clearColor(...app.images.quantBG(), 1);
       gl.clearDepth(1);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      if (direct && asset) {
+        this.swarm ||= SWMPlayer.createNativeSwarm(
+          gl,
+          this.program(SWMPlayer.INSTANCED_VERTEX, POINT_FRAG).p,
+          this.range,
+        );
+        const m = app.camera.matrices(d.w, d.h, true);
+        this.swarm.draw(
+          asset,
+          (state.clipPosition * 1000) / (asset.interval || 1000),
+          cfg,
+          d,
+          state.grayMode,
+          t,
+          { ...m, baseDist: app.camera.baseDistance, near: app.camera.near },
+        );
+        return null;
+      }
       gl.useProgram(p.p);
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, this.slots[this.a].tex);
@@ -290,6 +272,9 @@ gl_PointSize=clamp(scaledDiameter,uPointRange.x,uPointRange.y);}
   }
 
   class ThreeBackend {
+    clearSWM() {
+      this.stage?.clearSWM();
+    }
     constructor(canvas, T) {
       this.T = T;
       this.canvas = canvas;
@@ -377,6 +362,21 @@ gl_PointSize=clamp(scaledDiameter,uPointRange.x,uPointRange.y);}
       setPair(this, a, b, m);
     }
     render(records, t, d, direct = false, asset = null) {
+      if (direct && asset) {
+        this.stage ||= SWMContainer.createContainer(this.T, this.canvas, {
+          renderer: this.renderer,
+          camera: app.camera,
+        });
+        this.stage.loadAsset(asset);
+        return this.stage.renderFrame({
+          settings: cfg,
+          gray: state.grayMode,
+          clipPosition: state.clipPosition,
+          animTime: t,
+          dims: d,
+          background: app.images.quantBG(),
+        });
+      }
       if (!direct) this.setup(d);
       const settings = asset?.config ?? cfg;
       const T = this.T,
@@ -467,10 +467,10 @@ gl_PointSize=clamp(scaledDiameter,uPointRange.x,uPointRange.y);}
     const d = previewDimensions();
     state.backend.resize(d.w, d.h);
     const pair = !state.baking && state.previewPair;
-    const asset = pair && state.playbackAsset;
-    if (pair) state.backend.pair(pair.a, pair.b, pair.mix);
-    const animationTime = asset ? state.clipPosition + (state.clipPlaying ? 0 : t) : t;
-    state.backend.render(asset ? pair.a : state.records, animationTime, d, true, asset);
+    const asset = !state.baking && state.playbackAsset;
+    if (pair && !asset) state.backend.pair(pair.a, pair.b, pair.mix);
+    const animationTime = asset?.interval ? state.clipPosition + (state.clipPlaying ? 0 : t) : t;
+    state.backend.render(asset ? asset.frames[0].data : state.records, animationTime, d, true, asset || null);
     $('renderDim').textContent = `${d.w} × ${d.h} native · ${state.grayMode ? 'gray8' : 'rgb565'}`;
     drawCenters();
     state.dirty = false;
@@ -478,10 +478,8 @@ gl_PointSize=clamp(scaledDiameter,uPointRange.x,uPointRange.y);}
 
   function drawCenters() {
     const view = $('view');
-    const pair = !state.baking && state.previewPair;
-    const records = state.showCenters ? (pair ? app.stagger.playbackRecords(pair) : state.records) : null;
-    const settings = (pair && state.playbackAsset?.config) || cfg;
-    app.camera.drawOverlay($('overlay'), view.width, view.height, records, settings);
+    const records = state.showCenters ? app.timeline.centerRecords() : null;
+    app.camera.drawOverlay($('overlay'), view.width, view.height, records, cfg);
   }
 
   function tick(now) {

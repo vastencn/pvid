@@ -29,6 +29,8 @@
     return [mn, mn + span * 0.36]; // Tier 2 (Fast/Front): Crisp moving/high-detail features
   }
 
+  const { legacyScheduled, q12 } = SWMPlayer.schedule;
+
   function blobSpan(
     i,
     n = state.records.length / 4,
@@ -36,13 +38,7 @@
     maxG = state.bakedMaxGroups,
     nf = state.frames.length || 1,
   ) {
-    if (nf <= 1) return 1;
-    const cap = Math.min(31, Math.max(1, nf - 1));
-    const lo = clamp(minG, 1, cap),
-      hi = clamp(Math.max(lo, maxG), lo, cap);
-    if (lo === hi || n <= 1) return lo;
-    const t = i / (n - 1);
-    return clamp(Math.round(hi + (lo - hi) * Math.pow(t, 0.75)), lo, hi);
+    return SWMPlayer.schedule.blobSpan(i, n, minG, maxG, nf);
   }
 
   function scheduled(
@@ -53,30 +49,11 @@
     nf = state.frames.length || 1,
     n = state.records.length / 4,
   ) {
-    if (frame === 0 || frame === nf - 1) return true;
-    const g = blobSpan(i, n, minG, maxG, nf);
-    return frame >= g && i % g === (frame - g) % g;
-  }
-
-  function legacyScheduled(i, f, g) {
-    return f === 0 || i % g === (f - 1) % g;
+    return SWMPlayer.schedule.scheduled(i, frame, minG, maxG, nf, n);
   }
 
   function storedCount(n, nf, minG = state.bakedGroups, maxG = state.bakedMaxGroups, legacy = false) {
-    if (nf <= 1) return n;
-    let count = n;
-    for (let f = 1; f < nf; f++) {
-      if (!legacy && f === nf - 1) {
-        count += n;
-        continue;
-      }
-      for (let i = 0; i < n; i++) {
-        if (legacy) {
-          if (legacyScheduled(i, f, minG)) count++;
-        } else if (scheduled(i, f, minG, maxG, nf, n)) count++;
-      }
-    }
-    return count;
+    return SWMPlayer.schedule.storedCount(n, nf, minG, maxG, legacy);
   }
 
   function startOfTarget(
@@ -87,17 +64,13 @@
     nf = state.frames.length,
     n = state.records.length / 4,
   ) {
-    for (let f = end - 1; f > 0; f--) if (scheduled(i, f, minG, maxG, nf, n)) return f;
-    const g = blobSpan(i, n, minG, maxG, nf);
-    return Math.min(i % g, end - 1);
+    return SWMPlayer.schedule.startOfTarget(i, end, minG, maxG, nf, n);
   }
 
   function spanMaxTravel(span) {
     if (cfg.maxTravel <= 0) return 0;
     return clamp(cfg.maxTravel * Math.max(1, 0.35 + 0.65 * (span / 3)), 0, 100);
   }
-
-  const q12 = (v) => Math.round((Math.round((clamp(v, 0, 65535) * 4095) / 65535) * 65535) / 4095);
 
   function intervalPair(i, playback = state) {
     if (playback.intervalCache?.i === i) return playback.intervalCache;

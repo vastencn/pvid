@@ -42,7 +42,7 @@
   $('export').onclick = () => {
     try {
       app.swm.download(
-        new Blob([app.swm.encode(false)], { type: 'application/octet-stream' }),
+        new Blob([app.swm.exportBytes(false)], { type: 'application/octet-stream' }),
         'memory-color.swm',
       );
     } catch (e) {
@@ -53,7 +53,7 @@
   $('exportGray').onclick = () => {
     try {
       app.swm.download(
-        new Blob([app.swm.encode(true)], { type: 'application/octet-stream' }),
+        new Blob([app.swm.exportBytes(true)], { type: 'application/octet-stream' }),
         'memory-grayscale.swm',
       );
     } catch (e) {
@@ -63,7 +63,7 @@
 
   $('grayModeToggle').onchange = async (e) => {
     state.grayMode = e.target.checked;
-    await app.controls.applyGrayModeSwitch(true);
+    await app.controls.applyGrayModeSwitch(!app.editorTimeline || !state.bakedSWM);
   };
 
   $('bake').onclick = () => app.timeline.bakeAll();
@@ -251,6 +251,8 @@
         priority: app.priority,
         motionField: app.motionField,
         resetCamera: app.camera.reset,
+        SWMPlayer,
+        SWMContainer,
         spatiotemporal: app.spatiotemporal,
         runContaminationPasses: app.contamination.runContaminationPasses,
         holes: app.holes,

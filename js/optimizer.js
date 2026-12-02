@@ -202,7 +202,7 @@
         } else state.records.fill(0);
         state.fitError = score().imageLoss;
         state.hasFit = true;
-        if (app.project && !state.frames.length) state.bakedSWM = app.swm.encode(state.grayMode);
+        if (!state.frames.length && !state.stop) app.swm.setBaked(app.swm.encode(state.grayMode));
         state.backend.upload(state.records);
         app.renderer.redraw(0);
         app.controls.metrics();
@@ -624,7 +624,7 @@
       }
       state.fitError = current.imageLoss;
       state.hasFit = true;
-      if (app.project && !state.frames.length && !state.stop) state.bakedSWM = app.swm.encode(state.grayMode);
+      if (!state.frames.length && !state.stop) app.swm.setBaked(app.swm.encode(state.grayMode));
       state.backend.upload(state.records);
       app.renderer.redraw(0);
       if (!state.frames.length) app.masks.renderGrid();

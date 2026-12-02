@@ -416,7 +416,6 @@
 
     Object.assign(state.cfg, settings);
     Object.assign(state, {
-      bakedSWM: baked,
       masks,
       priorityModifiers: modifiers,
       activeMaskId: masks.some((mask) => mask.id === view.activeMask) ? view.activeMask : null,
@@ -431,6 +430,7 @@
       time: view.time,
       lastClock: 0,
     });
+    app.swm.setBaked(baked, playback);
     state.editRevision++;
     for (const [layer, original] of project.fullLayers) app.masks.restoreFullLayer(layer, original);
     app.masks.restoreMaskSequence();
@@ -500,6 +500,7 @@
 
   function syncButtons() {
     $('openProject').disabled = $('saveProject').disabled = isBusy();
+    $('exportProjectSWM').disabled = isBusy() || !state.bakedSWM;
   }
 
   function bindControls() {
@@ -529,6 +530,12 @@
       } catch (error) {
         app.controls.status('Save project failed: ' + error.message);
       }
+    };
+    $('exportProjectSWM').onclick = () => {
+      menu.open = false;
+      const stem = state.videoFile?.name.replace(/\.[^.]+$/, '') || 'swarm-project';
+      app.swm.download(exportBake(), stem + '.swm');
+      app.controls.status('Exported baked SWM.');
     };
     syncButtons();
   }

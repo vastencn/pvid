@@ -11,8 +11,7 @@
 
   function clearClip(resetMasks = false) {
     state.intervalCache = null;
-    state.playbackAsset = null;
-    state.bakedSWM = null;
+    app.swm.setBaked(null);
     state.bakedGroups = cfg.updateGroups;
     state.bakedMaxGroups = cfg.maxUpdateGroups;
     state.motionExtractedCount = -1;
@@ -61,7 +60,7 @@
   function updateClipUI() {
     const multi = state.frames.length > 0;
     const seekable = multi && (app.editorTimeline || state.frames.every((f) => f.data));
-    const playable = app.editorTimeline ? !!state.playbackAsset : seekable && state.frames.length >= 2;
+    const playable = state.frames.length >= 2 && (app.editorTimeline ? !!state.playbackAsset : seekable);
     $('bake').textContent = multi
       ? state.grayMode
         ? 'Bake all (Grayscale)'
@@ -100,9 +99,9 @@
     }
     if (f.data) {
       state.records = f.data.slice();
-      state.backend.upload(state.records);
+      if (!state.playbackAsset) state.backend.upload(state.records);
       state.hasFit = true;
-      if (state.playbackAsset || (!app.editorTimeline && state.frames.every((frame) => frame.data)))
+      if (!state.playbackAsset && !app.editorTimeline && state.frames.every((frame) => frame.data))
         state.previewPair = pairAt(i, 0);
     } else app.candidates.initQuick();
     state.fitError = f.error;
@@ -119,12 +118,20 @@
     return { a: records, b: records, mix: 0 };
   }
 
-  function capturePlayback() {
-    if (app.editorTimeline && state.frames.every((frame) => frame.data)) {
-      const bytes = app.swm.encode(state.grayMode);
-      state.playbackAsset = app.swm.read(bytes.buffer);
-      state.bakedSWM = bytes;
+  function centerRecords() {
+    if (state.baking) return state.records;
+    const asset = state.playbackAsset;
+    if (asset) {
+      if (!asset.interval) return asset.frames[0].data;
+      const cursor = (state.clipPosition * 1000) / asset.interval;
+      const frame = Math.min(asset.frames.length - 1, Math.floor(cursor));
+      return app.stagger.playbackRecords(pairAt(frame, cursor - frame));
     }
+    return state.previewPair ? app.stagger.playbackRecords(state.previewPair) : state.records;
+  }
+
+  function capturePlayback() {
+    if (state.frames.every((frame) => frame.data)) app.swm.setBaked(app.swm.encode(state.grayMode));
   }
 
   function applyTimeline() {
@@ -141,7 +148,7 @@
       syncTimelinePosition();
       return;
     }
-    state.previewPair = pairAt(i, q - i);
+    if (!state.playbackAsset) state.previewPair = pairAt(i, q - i);
     if (i !== state.selected) {
       state.selected = i;
       const f = state.frames[i];
@@ -193,8 +200,7 @@
     state.bakedGroups = Math.min(clamp(cfg.updateGroups, 3, 31), cap);
     state.bakedMaxGroups = Math.min(clamp(Math.max(cfg.updateGroups, cfg.maxUpdateGroups), 3, 31), cap);
     state.intervalCache = null;
-    state.playbackAsset = null;
-    state.bakedSWM = null;
+    app.swm.setBaked(null);
     state.batch = true;
     state.stop = false;
     state.spatioTemporalTubes = 0;
@@ -292,8 +298,7 @@
       return;
     }
     state.intervalCache = null;
-    state.playbackAsset = null;
-    state.bakedSWM = null;
+    app.swm.setBaked(null);
     state.clipPlaying = false;
     state.previewPair = null;
     state.batch = true;
@@ -355,6 +360,7 @@
     updateClipUI,
     selectFrame,
     applyTimeline,
+    centerRecords,
     bakeAll,
     refineSelected,
   };
