@@ -472,6 +472,7 @@
     spanSamples,
     analyzeClipSpatiotemporal,
     advectBlobAlongSamples,
+    travelPercent,
     motionEvidence,
     validateTransitions,
   };

@@ -177,9 +177,9 @@
     return kills;
   }
 
-  function transitionIsClean(a, b, first, start, end, teleport, probes, threshold) {
+  function transitionIsClean(a, b, first, start, end, probes, threshold) {
     const origin = a.slice();
-    origin.phase = Uint8Array.of(0, end - start + (teleport ? 32 : 0));
+    origin.phase = Uint8Array.of(0, end - start);
     for (let f = first; f < end; f++) {
       for (const { mix, image } of probes(f)) {
         const record =
@@ -190,56 +190,91 @@
     return true;
   }
 
-  function fitCandidate(id, f, candidate, frames, schedule, probes, threshold, kills) {
+  function validTransition(a, b, start, end, samples) {
+    return app.motion.motionEvidence(
+      a,
+      b,
+      samples(start, end),
+      cfg.motionSensitivity,
+      cfg.blackCutoff,
+      app.stagger.spanMaxTravel(end - start),
+      state.sourceW,
+      state.sourceH,
+    ).valid;
+  }
+
+  function isActive(record) {
+    return record[2] > 0 && record[3] > 0;
+  }
+
+  function becomesOccluded(record, start, end) {
+    return (
+      cfg.flowTrack &&
+      app.motionField.traceTrajectory(start, end, record[0] / 65535, record[1] / 65535)?.occluded
+    );
+  }
+
+  function fitCandidate(id, f, candidate, frames, schedule, probes, samples, threshold, kills, origin) {
     const nf = frames.length;
     const n = schedule[f].length;
     const offset = id * 4;
-    let flag = 0;
     if (f) {
-      const start = transitionStart(id, f, nf, n);
-      const first = schedule[start][id];
-      const origin = frames[first].data.subarray(offset, offset + 4);
-      if (origin[2] && origin[3]) {
-        const evidence = app.motion.motionEvidence(
-          origin,
-          candidate,
-          app.motion.spanSamples(start, f),
-          cfg.motionSensitivity,
-          cfg.blackCutoff,
-          app.stagger.spanMaxTravel(f - start),
-          state.sourceW,
-          state.sourceH,
-        );
-        flag = Number(!evidence.valid);
-      }
-      if (!transitionIsClean(origin, candidate, first, start, f, flag, probes, threshold)) return null;
+      const { record, first, start } = origin;
+      if (isActive(record) && !validTransition(record, candidate, start, f, samples)) return null;
+      if (!transitionIsClean(record, candidate, first, start, f, probes, threshold)) return null;
     }
 
     const end = findNext(schedule, id, f);
     if (end < nf) {
       const start = transitionStart(id, end, nf, n);
       const target = frames[end].data.subarray(offset, offset + 4);
-      const endTeleport = frames[end].flags?.[id] === 1;
-      const clean = transitionIsClean(candidate, target, f, start, end, endTeleport, probes, threshold);
-      const inactive = !target[2] || !target[3];
-      if (clean && !inactive) return { flag, zeroNextEnd: -1 };
-      const trajectory = cfg.flowTrack
-        ? app.motionField.traceTrajectory(f, end, candidate[0] / 65535, candidate[1] / 65535)
-        : null;
-      if (clean) return { flag, zeroNextEnd: trajectory?.occluded ? end : -1 };
-      if (!inactive && (kills[end][id] || trajectory?.occluded)) {
-        if (transitionIsClean(candidate, new Uint32Array(4), f, start, end, false, probes, threshold))
-          return { flag, zeroNextEnd: end };
-      }
-      return null;
+      const activeTarget = isActive(target);
+      if (
+        (!activeTarget || validTransition(candidate, target, start, end, samples)) &&
+        transitionIsClean(candidate, target, f, start, end, probes, threshold)
+      )
+        return { zeroNextEnd: !activeTarget && becomesOccluded(candidate, start, end) ? end : -1 };
+      if (
+        !activeTarget ||
+        !(kills[end][id] || becomesOccluded(candidate, start, end)) ||
+        !transitionIsClean(candidate, new Uint32Array(4), f, start, end, probes, threshold)
+      )
+        return null;
+      return { zeroNextEnd: end };
     } else if (probes(f).some(({ image }) => isContaminant(candidate, image, threshold))) return null;
-    return { flag, zeroNextEnd: -1 };
+    return { zeroNextEnd: -1 };
+  }
+
+  async function enforceTimelineTransitions(frames, schedule, samples) {
+    const nf = frames.length,
+      n = schedule[0].length;
+    for (let f = 1; f < nf && !state.stop; f++) {
+      holdFrame(frames, schedule, f);
+      const { data, flags } = frames[f];
+      for (let id = 0; id < n; id++) {
+        if (schedule[f][id] !== f) continue;
+        const offset = id * 4,
+          start = transitionStart(id, f, nf, n),
+          origin = frames[start].data.subarray(offset, offset + 4),
+          target = data.subarray(offset, offset + 4);
+        if (!isActive(origin) || !isActive(target)) flags[id] = 0;
+        else if (flags[id] !== 1 && !validTransition(origin, target, start, f, samples)) flags[id] = 1;
+      }
+      await yieldUI();
+    }
   }
 
   async function reallocate(frames, schedule, kills, fadeStops, threshold, progress) {
     let allocated = 0;
-    const n = schedule[0].length;
-    for (let f = 0; f < frames.length && !state.stop; f++) {
+    const nf = frames.length,
+      n = schedule[0].length,
+      sampleCache = new Map();
+    const samples = (start, end) => {
+      const key = start * nf + end;
+      if (!sampleCache.has(key)) sampleCache.set(key, app.motion.spanSamples(start, end));
+      return sampleCache.get(key);
+    };
+    for (let f = 0; f < nf && !state.stop; f++) {
       holdFrame(frames, schedule, f);
       const frame = frames[f];
       state.selected = f;
@@ -265,6 +300,24 @@
             (state.records[offset + 2] && state.records[offset + 3])
           )
             continue;
+          let origin = null;
+          if (f) {
+            const start = transitionStart(id, f, nf, n);
+            const first = schedule[start][id];
+            const record = frames[first].data.subarray(offset, offset + 4);
+            origin = { record, first, start };
+            if (isActive(record) && becomesOccluded(record, start, f)) {
+              frame.flags[id] = 0;
+              fadeStops[f][id] = 1;
+              continue;
+            }
+          }
+          const end = findNext(schedule, id, f);
+          const target = end < nf ? frames[end].data.subarray(offset, offset + 4) : null;
+          const start = end < nf ? transitionStart(id, end, nf, n) : f;
+          const hasActiveOrigin = origin && isActive(origin.record);
+          const anchor = hasActiveOrigin ? origin.record : target && isActive(target) ? target : null;
+          const maxTravel = app.stagger.spanMaxTravel(hasActiveOrigin ? f - origin.start : end - start);
           const field = app.priority.buildTierField(
             app.stagger.tierIndexOf(id, n),
             current.residual,
@@ -275,14 +328,24 @@
             chosenFit = null,
             best = current;
           for (let trial = 0; trial < cfg.initTrials; trial++) {
-            const candidate = app.candidates.candidateAt(
-              ...app.candidates.weightedPoint(field),
-              id,
-              n,
-              field,
-            );
+            const point = anchor
+              ? app.candidates.weightedPointNear(field, anchor, maxTravel)
+              : app.candidates.weightedPoint(field);
+            if (!point) break;
+            const candidate = app.candidates.candidateAt(...point, id, n, field);
             if (!candidate[2] || !candidate[3]) continue;
-            const fit = fitCandidate(id, f, candidate, frames, schedule, probes, threshold, kills);
+            const fit = fitCandidate(
+              id,
+              f,
+              candidate,
+              frames,
+              schedule,
+              probes,
+              samples,
+              threshold,
+              kills,
+              origin,
+            );
             if (fit === null) continue;
             state.records.set(candidate, offset);
             const score = app.optimizer.score(0);
@@ -295,16 +358,23 @@
 
           if (chosen) {
             state.records.set(chosen, offset);
-            frame.flags[id] = chosenFit.flag;
+            frame.flags[id] = 0;
             if (chosenFit.zeroNextEnd >= 0) {
               frames[chosenFit.zeroNextEnd].data.fill(0, offset, offset + 4);
               frames[chosenFit.zeroNextEnd].flags[id] = 0;
               fadeStops[chosenFit.zeroNextEnd][id] = 1;
+              const next = findNext(schedule, id, chosenFit.zeroNextEnd);
+              if (next < nf) frames[next].flags[id] = 0;
             }
+            if (end < nf) frames[end].flags[id] = 0;
             current = best;
             state.bestResidual = best.residual;
             allocated++;
-          } else state.records.fill(0, offset, offset + 4);
+          } else {
+            state.records.fill(0, offset, offset + 4);
+            frame.flags[id] = 0;
+            if (end < nf) frames[end].flags[id] = 0;
+          }
           if (id % 8 === 0) await yieldUI();
         }
       }
@@ -312,6 +382,7 @@
       progress(f + 1, true);
       await yieldUI();
     }
+    if (!state.stop) await enforceTimelineTransitions(frames, schedule, samples);
     return allocated;
   }
 
@@ -341,7 +412,12 @@
       if (state.stop) break;
       const evicted = kills.reduce((sum, frame) => sum + frame.reduce((count, flag) => count + flag, 0), 0);
       const hasFreeSlot = schedule.some((row, frame) =>
-        row.some((owner, id) => owner === frame && !fadeStops[frame][id] && !frames[frame].data[id * 4 + 2]),
+        row.some(
+          (owner, id) =>
+            owner === frame &&
+            !fadeStops[frame][id] &&
+            !isActive(frames[frame].data.subarray(id * 4, id * 4 + 4)),
+        ),
       );
       if (!evicted && !hasFreeSlot) {
         app.controls.log(`Contamination pass ${pass + 1}/${passes}: no forward contaminants or free slots.`);

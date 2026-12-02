@@ -304,7 +304,48 @@
     ];
   }
 
-  function mutate(base, idx, pass) {
+  function weightedPointNear(map, anchor, maxTravel) {
+    const { refW: w, refH: h, sourceW, sourceH } = state;
+    const x = anchor[0] / 65535,
+      y = anchor[1] / 65535;
+    if (maxTravel === 0) return isForeground(x, y) ? [x, y] : null;
+    const travel = (maxTravel / 100) * Math.hypot(sourceW, sourceH),
+      xRadius = travel / sourceW,
+      yRadius = travel / sourceH,
+      x0 = Math.max(0, Math.ceil((x - xRadius) * (w - 1))),
+      x1 = Math.min(w - 1, Math.floor((x + xRadius) * (w - 1))),
+      y0 = Math.max(0, Math.ceil((1 - y - yRadius) * (h - 1))),
+      y1 = Math.min(h - 1, Math.floor((1 - y + yRadius) * (h - 1)));
+    const points = [];
+    let total = 0;
+    for (let row = y0; row <= y1; row++) {
+      const ny = h > 1 ? 1 - row / (h - 1) : 0.5;
+      for (let col = x0; col <= x1; col++) {
+        const i = row * w + col;
+        if (!(map[i] > 0) || !state.foreground[i]) continue;
+        const nx = w > 1 ? col / (w - 1) : 0.5;
+        if (
+          app.motion.travelPercent(
+            anchor,
+            [app.stagger.q12(nx * 65535), app.stagger.q12(ny * 65535)],
+            sourceW,
+            sourceH,
+          ) > maxTravel
+        )
+          continue;
+        total += map[i];
+        points.push(i, total);
+      }
+    }
+    if (!points.length) return null;
+    const target = state.random() * total;
+    let pick = 0;
+    while (pick < points.length - 2 && points[pick + 1] <= target) pick += 2;
+    const i = points[pick];
+    return [w > 1 ? (i % w) / (w - 1) : 0.5, h > 1 ? 1 - Math.floor(i / w) / (h - 1) : 0.5];
+  }
+
+  function mutate(base, idx, pass, origin = null, maxTravel = 100) {
     let a = Uint32Array.from(base),
       n = state.records.length / 4,
       [mn, mx] = app.stagger.tierRadiusRange(app.stagger.tierIndexOf(idx, n));
@@ -319,7 +360,14 @@
     if (choice < 0.03) return new Uint32Array(4);
     if (choice < cfg.relocate && state.bestResidual) {
       const tf = buildTierField(app.stagger.tierIndexOf(idx, n), state.bestResidual, state.records);
-      return candidateAt(...weightedPoint(tf), idx, n, tf);
+      if (!origin) return candidateAt(...weightedPoint(tf), idx, n, tf);
+      const point = weightedPointNear(tf, origin, maxTravel);
+      if (!point) return base;
+      const candidate = candidateAt(...point, idx, n, tf);
+      return candidate[2] &&
+        app.motion.travelPercent(origin, candidate, state.sourceW, state.sourceH) <= maxTravel
+        ? candidate
+        : base;
     }
     choice = state.random();
     if (choice < 0.42) {
@@ -348,6 +396,7 @@
     a[0] = app.stagger.q12(a[0]);
     a[1] = app.stagger.q12(a[1]);
     if (!isForeground(a[0] / 65535, a[1] / 65535) || !a[3]) return base;
+    if (origin && app.motion.travelPercent(origin, a, state.sourceW, state.sourceH) > maxTravel) return base;
     return a;
   }
 
@@ -363,6 +412,7 @@
     voronoiRelax,
     initQuick,
     weightedPoint,
+    weightedPointNear,
     mutate,
   };
 })(SwarmBaker);

@@ -92,7 +92,7 @@
       const n = refineOnly ? state.records.length / 4 : cfg.count,
         nf = state.frames.length || 1;
       const transition = !!state.temporalAnchor;
-      const relocated = transition ? (state.frames[state.selected].flags = new Uint8Array(n)) : null;
+      if (transition) state.frames[state.selected].flags = new Uint8Array(n);
       if (!refineOnly) state.records = new Uint32Array(n * 4);
       else {
         for (let i = 0; i < n; i++) {
@@ -108,11 +108,30 @@
         }
       }
 
-      const scheduledIds = [];
+      const scheduledIds = [],
+        transitions = new Map(),
+        transitionSamples = new Map();
       if (transition) {
-        for (let i = 0; i < n; i++)
-          if (app.stagger.scheduled(i, state.selected, state.bakedGroups, state.bakedMaxGroups, nf, n))
-            scheduledIds.push(i);
+        for (let i = 0; i < n; i++) {
+          if (!app.stagger.scheduled(i, state.selected, state.bakedGroups, state.bakedMaxGroups, nf, n))
+            continue;
+          scheduledIds.push(i);
+          const start = app.stagger.startOfTarget(
+              i,
+              state.selected,
+              state.bakedGroups,
+              state.bakedMaxGroups,
+              nf,
+              n,
+            ),
+            origin = (state.frames[start]?.data || state.temporalAnchor).subarray(i * 4, i * 4 + 4);
+          if (origin[2] && origin[3])
+            transitions.set(i, {
+              start,
+              origin,
+              maxTravel: app.stagger.spanMaxTravel(state.selected - start),
+            });
+        }
         if (scheduledIds.length === 0) {
           state.records.set(state.temporalAnchor);
           state.fitError = score().imageLoss;
@@ -253,18 +272,9 @@
         for (const i of scheduledIds) {
           if (state.stop) break;
           const k = i * 4,
-            start = app.stagger.startOfTarget(
-              i,
-              state.selected,
-              state.bakedGroups,
-              state.bakedMaxGroups,
-              nf,
-              n,
-            );
-          const span = Math.max(1, state.selected - start);
-          const originData = state.frames[start]?.data || state.temporalAnchor;
-          const originRec = originData.subarray(k, k + 4);
-          if (!originRec[2] || !originRec[3]) continue;
+            span = transitions.get(i);
+          if (!span) continue;
+          const { start, origin: originRec, maxTravel } = span;
           const traj = app.motionField.traceTrajectory(
             start,
             state.selected,
@@ -316,10 +326,10 @@
             n,
             chainCache.get(start),
             cfg.blackCutoff,
-            app.stagger.spanMaxTravel(span),
+            maxTravel,
             traj,
           );
-          if (adv) {
+          if (adv && app.motion.travelPercent(originRec, adv, state.sourceW, state.sourceH) <= maxTravel) {
             state.records.set(adv, k);
             flowTargetAnchor.set(adv, k);
             if (adv[0] !== originRec[0] || adv[1] !== originRec[1] || adv[2] !== originRec[2]) trackedHere++;
@@ -332,8 +342,7 @@
 
         if (vPasses > 0 && !state.stop) {
           const movable = new Uint8Array(n);
-          for (const i of scheduledIds)
-            if (state.temporalAnchor[i * 4 + 2] && state.records[i * 4 + 2]) movable[i] = 1;
+          for (const i of scheduledIds) if (transitions.has(i) && state.records[i * 4 + 2]) movable[i] = 1;
           for (let vp = 0; vp < vPasses && !state.stop; vp++) {
             const snap = state.records.slice(),
               relaxed = state.records.slice();
@@ -346,7 +355,11 @@
               const blend = app.stagger.tierIndexOf(i, n) === 0 ? 0.25 : 0.5;
               const bx = app.stagger.q12(Math.round(state.records[k] * (1 - blend) + relaxed[k] * blend)),
                 by = app.stagger.q12(Math.round(state.records[k + 1] * (1 - blend) + relaxed[k + 1] * blend));
-              if (app.candidates.isForeground(bx / 65535, by / 65535)) {
+              const { origin, maxTravel } = transitions.get(i);
+              if (
+                app.candidates.isForeground(bx / 65535, by / 65535) &&
+                app.motion.travelPercent(origin, [bx, by], state.sourceW, state.sourceH) <= maxTravel
+              ) {
                 state.records[k] = bx;
                 state.records[k + 1] = by;
                 state.records[k + 2] = Math.round(
@@ -384,10 +397,11 @@
             base[2] === 0
               ? app.candidates.buildTierField(app.stagger.tierIndexOf(i, n), state.bestResidual)
               : null;
-          let c =
+          const span = transitions.get(i);
+          const c =
             base[2] === 0
               ? app.candidates.candidateAt(...app.candidates.weightedPoint(tf), i, n, tf)
-              : app.candidates.mutate(base, i, pass);
+              : app.candidates.mutate(base, i, pass, span?.origin, span?.maxTravel);
           if (!c.every((v, j) => v === base[j])) {
             state.records.set(c, i * 4);
             let v = score();
@@ -429,9 +443,29 @@
               );
               let best = without,
                 candidate = null;
+              const span = transitions.get(i);
               for (let trial = 0; trial < cfg.initTrials; trial++) {
-                const next = app.candidates.candidateAt(...app.candidates.weightedPoint(field), i, n, field);
+                const point = span
+                  ? app.candidates.weightedPointNear(field, span.origin, span.maxTravel)
+                  : app.candidates.weightedPoint(field);
+                if (!point) break;
+                const next = app.candidates.candidateAt(...point, i, n, field);
                 if (!next[2] || !next[3]) continue;
+                if (span) {
+                  if (!transitionSamples.has(span.start))
+                    transitionSamples.set(span.start, app.motion.spanSamples(span.start, state.selected));
+                  const evidence = app.motion.motionEvidence(
+                    span.origin,
+                    next,
+                    transitionSamples.get(span.start),
+                    cfg.motionSensitivity,
+                    cfg.blackCutoff,
+                    span.maxTravel,
+                    state.sourceW,
+                    state.sourceH,
+                  );
+                  if (!evidence.valid) continue;
+                }
                 state.records.set(next, k);
                 const evaluation = score(0);
                 if (evaluation.optImageLoss + 1.5e-5 < best.optImageLoss) {
@@ -441,7 +475,6 @@
               }
               if (candidate) {
                 state.records.set(candidate, k);
-                if (relocated) relocated[i] = 1;
                 reallocated++;
               } else state.records.fill(0, k, k + 4);
               current = best;
@@ -468,7 +501,6 @@
           cfg.maxTravel,
           state.sourceW,
           state.sourceH,
-          relocated,
         );
         state.motionRejected += result.rejected;
         state.motionChecked += result.checked;
@@ -521,7 +553,6 @@
           cfg.maxTravel,
           state.sourceW,
           state.sourceH,
-          relocated,
         );
         current = score();
       }
