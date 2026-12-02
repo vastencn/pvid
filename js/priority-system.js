@@ -58,15 +58,16 @@
         const right = y * w + Math.min(w - 1, x + 1);
         const bottom = Math.max(0, y - 1) * w + x;
         const top = Math.min(h - 1, y + 1) * w + x;
+        // Reduce the contrast contribution of boundaries against the background.
         let edge = 0,
           curvature = 0,
           peak = 28;
         for (let ch = 0; ch < channels; ch++) {
           const center = reference[i * 4 + ch];
-          const l = activeMask[left] ? reference[left * 4 + ch] : 0;
-          const r = activeMask[right] ? reference[right * 4 + ch] : 0;
-          const b = activeMask[bottom] ? reference[bottom * 4 + ch] : 0;
-          const t = activeMask[top] ? reference[top * 4 + ch] : 0;
+          const l = activeMask[left] ? reference[left * 4 + ch] : center * 0.78;
+          const r = activeMask[right] ? reference[right * 4 + ch] : center * 0.78;
+          const b = activeMask[bottom] ? reference[bottom * 4 + ch] : center * 0.78;
+          const t = activeMask[top] ? reference[top * 4 + ch] : center * 0.78;
           peak = Math.max(peak, center, l, r, b, t);
           edge += Math.abs(l - r) + Math.abs(b - t);
           curvature += Math.abs(2 * center - l - r) + Math.abs(2 * center - b - t);
@@ -124,21 +125,32 @@
       if (p > maxP) maxP = p;
     }
 
-    let sum = 0;
-    const invMax = 1 / maxP;
+    const lossWeights = new Float32Array(np);
+    let sum = 0,
+      lossSum = 0;
+    const invMax = 1 / maxP,
+      useAmpNorm = cfg.lumaWeight === 0;
     for (let i = 0; i < np; i++) {
       if (activeMask[i]) {
         const normP = priorityMap[i] * invMax;
         priorityMap[i] = normP;
-        weights[i] = 0.25 + 3.75 * normP * normP;
+        const wVal = 0.35 + 3.65 * normP * normP;
+        weights[i] = wVal;
+        const k = i * 4,
+          amp = state.grayMode ? reference[k] : Math.max(reference[k], reference[k + 1], reference[k + 2]),
+          ampNorm = useAmpNorm ? Math.pow(180 / Math.max(44, amp), 1.35) : 1;
+        lossWeights[i] = wVal * ampNorm;
       } else {
         priorityMap[i] = 0;
         weights[i] = foreground[i] ? 0.05 : 1;
+        lossWeights[i] = weights[i];
       }
       sum += weights[i];
+      lossSum += lossWeights[i];
     }
     weights.sum = sum;
-    return { weights, importance: priorityMap, sourceEdge, complexityMap, priorityMap };
+    lossWeights.sum = lossSum;
+    return { weights, lossWeights, importance: priorityMap, sourceEdge, complexityMap, priorityMap };
   }
 
   function evaluateBasePriority(w = state.refW, h = state.refH) {
@@ -287,9 +299,12 @@
   }
 
   function buildTierField(tier, residualField, frameIdx = state.selected, existingRecords = null) {
-    const np = state.refW * state.refH,
+    const rw = state.refW,
+      rh = state.refH,
+      np = rw * rh,
       out = new Float32Array(np),
       hasClipStats = state.clipPersistMap && state.clipPersistMap.length === np,
+      ff = cfg.flowTrack && cfg.multiPass ? app.motionField.ensureFrameFlow(frameIdx) : null,
       priorityMap = existingRecords
         ? computeUnaddressedPriority(existingRecords, frameIdx, residualField)
         : state.importance;
@@ -300,15 +315,25 @@
       let w = base;
       if (cfg.multiPass) {
         const edge = state.sourceEdge[i],
-          comp = state.complexityMap[i],
-          pers = hasClipStats ? state.clipPersistMap[i] : 1 - comp * 0.7,
-          tvar = hasClipStats ? state.clipTempVarMap[i] : comp;
+          comp = state.complexityMap[i];
+        let pers = hasClipStats ? state.clipPersistMap[i] : 1 - comp * 0.7,
+          tvar = hasClipStats ? state.clipTempVarMap[i] : comp,
+          occ = 0;
+        if (ff) {
+          const fx = clamp(Math.round(((i % rw) / Math.max(1, rw - 1)) * (ff.w - 1)), 0, ff.w - 1),
+            fy = clamp(Math.round((1 - Math.floor(i / rw) / Math.max(1, rh - 1)) * (ff.h - 1)), 0, ff.h - 1),
+            fi = fy * ff.w + fx,
+            spd = clamp(Math.hypot(ff.vx[fi], ff.vy[fi]) * 12, 0, 1);
+          occ = ff.occ[fi];
+          tvar = Math.max(tvar, spd, occ * 0.9);
+          pers *= 1 - Math.max(spd * 0.75, occ * 0.92);
+        }
         if (tier === 0) {
-          w = base * (0.08 + pers * 2.4) * (1.15 - 0.65 * edge) * (1.05 - 0.85 * tvar);
+          w = base * (0.08 + pers * 2.4) * (1.15 - 0.65 * edge) * (1.08 - 0.92 * tvar) * (1 - occ * 0.85);
         } else if (tier === 1) {
-          w = base * (0.35 + 0.9 * tvar + 0.6 * pers);
+          w = base * (0.4 + 1.15 * tvar + 0.55 * pers + 0.8 * occ);
         } else {
-          w = base * (0.3 + 2.2 * tvar + 1.6 * edge + 1.2 * comp);
+          w = base * (0.35 + 2.4 * tvar + 1.4 * edge + 1.1 * comp + 1.5 * occ);
         }
       }
       out[i] = base > 0 ? Math.max(1e-5, w) : 0;

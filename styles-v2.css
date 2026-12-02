@@ -425,7 +425,8 @@
 
 .editor-keyframe,
 .editor-mask-span,
-.editor-priority-span {
+.editor-priority-span,
+.editor-motion-span {
   position: absolute;
   top: 4px;
   bottom: 4px;
@@ -510,6 +511,19 @@
 }
 
 .editor-priority-span[aria-expanded='true'] {
+  border-color: var(--playhead);
+  color: #fff;
+}
+
+.editor-motion-span {
+  align-items: center;
+  padding: 0 8px;
+  background: linear-gradient(90deg, #123c52, #1e6b7b 50%, #7a2663);
+  color: #eef6fa;
+  border-color: #4f8ca1;
+}
+
+.editor-motion-span[aria-pressed='true'] {
   border-color: var(--playhead);
   color: #fff;
 }

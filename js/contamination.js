@@ -190,7 +190,7 @@
     return true;
   }
 
-  function fitCandidate(id, f, candidate, frames, schedule, probes, threshold) {
+  function fitCandidate(id, f, candidate, frames, schedule, probes, threshold, kills) {
     const nf = frames.length;
     const n = schedule[f].length;
     const offset = id * 4;
@@ -219,15 +219,24 @@
     if (end < nf) {
       const start = transitionStart(id, end, nf, n);
       const target = frames[end].data.subarray(offset, offset + 4);
-      if (
-        !transitionIsClean(candidate, target, f, start, end, frames[end].flags?.[id] === 1, probes, threshold)
-      )
-        return null;
+      const endTeleport = frames[end].flags?.[id] === 1;
+      const clean = transitionIsClean(candidate, target, f, start, end, endTeleport, probes, threshold);
+      const inactive = !target[2] || !target[3];
+      if (clean && !inactive) return { flag, zeroNextEnd: -1 };
+      const trajectory = cfg.flowTrack
+        ? app.motionField.traceTrajectory(f, end, candidate[0] / 65535, candidate[1] / 65535)
+        : null;
+      if (clean) return { flag, zeroNextEnd: trajectory?.occluded ? end : -1 };
+      if (!inactive && (kills[end][id] || trajectory?.occluded)) {
+        if (transitionIsClean(candidate, new Uint32Array(4), f, start, end, false, probes, threshold))
+          return { flag, zeroNextEnd: end };
+      }
+      return null;
     } else if (probes(f).some(({ image }) => isContaminant(candidate, image, threshold))) return null;
-    return flag;
+    return { flag, zeroNextEnd: -1 };
   }
 
-  async function reallocate(frames, schedule, kills, threshold, progress) {
+  async function reallocate(frames, schedule, kills, fadeStops, threshold, progress) {
     let allocated = 0;
     const n = schedule[0].length;
     for (let f = 0; f < frames.length && !state.stop; f++) {
@@ -249,8 +258,13 @@
 
       if (state.foregroundIndices.length) {
         for (let id = 0; id < n && !state.stop; id++) {
-          if (!kills[f][id]) continue;
           const offset = id * 4;
+          if (
+            fadeStops[f][id] ||
+            schedule[f][id] !== f ||
+            (state.records[offset + 2] && state.records[offset + 3])
+          )
+            continue;
           const field = app.priority.buildTierField(
             app.stagger.tierIndexOf(id, n),
             current.residual,
@@ -258,7 +272,7 @@
             state.records,
           );
           let chosen = null,
-            chosenFlag = 0,
+            chosenFit = null,
             best = current;
           for (let trial = 0; trial < cfg.initTrials; trial++) {
             const candidate = app.candidates.candidateAt(
@@ -268,20 +282,25 @@
               field,
             );
             if (!candidate[2] || !candidate[3]) continue;
-            const flag = fitCandidate(id, f, candidate, frames, schedule, probes, threshold);
-            if (flag === null) continue;
+            const fit = fitCandidate(id, f, candidate, frames, schedule, probes, threshold, kills);
+            if (fit === null) continue;
             state.records.set(candidate, offset);
             const score = app.optimizer.score(0);
-            if (score.imageLoss + 1.5e-5 < best.imageLoss) {
+            if (score.optImageLoss + 1.2e-5 < best.optImageLoss) {
               chosen = candidate;
-              chosenFlag = flag;
+              chosenFit = fit;
               best = score;
             }
           }
 
           if (chosen) {
             state.records.set(chosen, offset);
-            frame.flags[id] = chosenFlag;
+            frame.flags[id] = chosenFit.flag;
+            if (chosenFit.zeroNextEnd >= 0) {
+              frames[chosenFit.zeroNextEnd].data.fill(0, offset, offset + 4);
+              frames[chosenFit.zeroNextEnd].flags[id] = 0;
+              fadeStops[chosenFit.zeroNextEnd][id] = 1;
+            }
             current = best;
             state.bestResidual = best.residual;
             allocated++;
@@ -308,6 +327,7 @@
       return counts;
 
     const schedule = buildSchedule(frames, frames[0].data.length / 4);
+    const fadeStops = schedule.map((row) => new Uint8Array(row.length));
     for (let pass = 0; pass < passes && !state.stop; pass++) {
       state.intervalCache = null;
       const progress = (frame, allocating) => {
@@ -320,8 +340,11 @@
       const kills = await scanTimeline(frames, schedule, cfg.contaminationThreshold, progress);
       if (state.stop) break;
       const evicted = kills.reduce((sum, frame) => sum + frame.reduce((count, flag) => count + flag, 0), 0);
-      if (!evicted) {
-        app.controls.log(`Contamination pass ${pass + 1}/${passes}: no forward contaminants found.`);
+      const hasFreeSlot = schedule.some((row, frame) =>
+        row.some((owner, id) => owner === frame && !fadeStops[frame][id] && !frames[frame].data[id * 4 + 2]),
+      );
+      if (!evicted && !hasFreeSlot) {
+        app.controls.log(`Contamination pass ${pass + 1}/${passes}: no forward contaminants or free slots.`);
         break;
       }
 
@@ -337,7 +360,14 @@
             frame.flags[id] = 0;
           });
         });
-        const allocated = await reallocate(frames, schedule, kills, cfg.contaminationThreshold, progress);
+        const allocated = await reallocate(
+          frames,
+          schedule,
+          kills,
+          fadeStops,
+          cfg.contaminationThreshold,
+          progress,
+        );
         if (state.stop) break;
         counts.evicted += evicted;
         counts.reallocated += allocated;
@@ -345,6 +375,7 @@
         app.controls.log(
           `Contamination pass ${pass + 1}/${passes}: evicted ${evicted}, reallocated ${allocated}.`,
         );
+        if (!evicted && !allocated) break;
       } finally {
         if (!committed) frames.forEach((frame, index) => Object.assign(frame, previous[index]));
         state.intervalCache = null;

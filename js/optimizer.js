@@ -16,20 +16,25 @@
     const n = state.refW * state.refH;
     if (!readBuffer || readBuffer.length !== n * 4) readBuffer = new Uint8Array(n * 4);
     state.backend.upload(state.records);
-    let loss = 0;
+    let loss = 0,
+      rawLoss = 0;
     const residual = new Float32Array(n),
+      lw = state.lossWeights || state.weights,
       phases = cfg.phaseSamples;
     for (let j = 0; j < phases; j++) {
       const t = j === 0 ? 0 : j * 1.71;
       const out = state.backend.render(state.records, t, app.renderer.dimensions());
       state.backend.read(out, readBuffer);
-      let sum = 0;
+      let sum = 0,
+        rawSum = 0;
       if (state.grayMode) {
         for (let i = 0; i < n; i++) {
           const k = i * 4,
             dy = readBuffer[k] - state.reference[k],
-            e = ((dy * dy) / 65025) * state.weights[i];
+            baseE = (dy * dy) / 65025,
+            e = baseE * lw[i];
           sum += e;
+          rawSum += baseE * state.weights[i];
           if (state.foreground[i]) residual[i] += e / phases;
         }
       } else {
@@ -39,16 +44,19 @@
             dg = readBuffer[k + 1] - state.reference[k + 1],
             db = readBuffer[k + 2] - state.reference[k + 2],
             dRG = dr - dg,
-            dBG = db - dg;
-          const e =
-            ((dr * dr + dg * dg + db * db + 1.25 * (dRG * dRG + dBG * dBG)) / (3 * 65025)) * state.weights[i];
+            dBG = db - dg,
+            baseE = (dr * dr + dg * dg + db * db + 1.25 * (dRG * dRG + dBG * dBG)) / (3 * 65025),
+            e = baseE * lw[i];
           sum += e;
+          rawSum += baseE * state.weights[i];
           if (state.foreground[i]) residual[i] += e / phases;
         }
       }
-      loss += sum / state.weights.sum / phases;
+      loss += sum / lw.sum / phases;
+      rawLoss += rawSum / state.weights.sum / phases;
     }
-    const imageLoss = loss;
+    const imageLoss = rawLoss,
+      optImageLoss = loss;
     const anchorRef = flowTargetAnchor || state.temporalAnchor;
     if (anchorRef && temporalWeight) {
       let penalty = 0;
@@ -65,7 +73,7 @@
       loss += (temporalWeight * penalty) / Math.max(1, nb);
     }
     state.evaluations++;
-    return { loss, residual, imageLoss };
+    return { loss, residual, imageLoss, optImageLoss };
   }
 
   async function bake(refineOnly = false) {
@@ -257,10 +265,23 @@
           const originData = state.frames[start]?.data || state.temporalAnchor;
           const originRec = originData.subarray(k, k + 4);
           if (!originRec[2] || !originRec[3]) continue;
+          const traj = app.motionField.traceTrajectory(
+            start,
+            state.selected,
+            originRec[0] / 65535,
+            originRec[1] / 65535,
+          );
+          if (traj?.occluded) {
+            state.records.fill(0, k, k + 4);
+            flowTargetAnchor.fill(0, k, k + 4);
+            continue;
+          }
 
           // Persistence Shield: if a Tier-0 background blob sits on a verified high-persistence spot that is still foreground,
           // hold its spatial post steady so passing foreground blobs render over it without dragging the background away!
-          if (cfg.multiPass && app.stagger.tierIndexOf(i, n) === 0 && state.clipPersistMap) {
+          const staticOrigin =
+            !traj || Math.hypot(traj.x - originRec[0] / 65535, traj.y - originRec[1] / 65535) < 0.01;
+          if (staticOrigin && cfg.multiPass && app.stagger.tierIndexOf(i, n) === 0 && state.clipPersistMap) {
             const ox = clamp(Math.round((originRec[0] / 65535) * (state.refW - 1)), 0, state.refW - 1);
             const oy = clamp(Math.round((1 - originRec[1] / 65535) * (state.refH - 1)), 0, state.refH - 1);
             const gi = oy * state.refW + ox;
@@ -296,6 +317,7 @@
             chainCache.get(start),
             cfg.blackCutoff,
             app.stagger.spanMaxTravel(span),
+            traj,
           );
           if (adv) {
             state.records.set(adv, k);
@@ -398,7 +420,7 @@
           if (base[2] && base[3]) {
             state.records.fill(0, k, k + 4);
             const without = score(0);
-            if (without.imageLoss <= current.imageLoss + 1e-5) {
+            if (without.optImageLoss <= current.optImageLoss + 1e-5) {
               reclaimed++;
               const field = app.candidates.buildTierField(
                 app.stagger.tierIndexOf(i, n),
@@ -412,7 +434,7 @@
                 if (!next[2] || !next[3]) continue;
                 state.records.set(next, k);
                 const evaluation = score(0);
-                if (evaluation.imageLoss + 2e-5 < best.imageLoss) {
+                if (evaluation.optImageLoss + 1.5e-5 < best.optImageLoss) {
                   best = evaluation;
                   candidate = next;
                 }

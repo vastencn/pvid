@@ -198,9 +198,10 @@
     app.controls.setBusy(true);
     let completed = 0;
     try {
-      app.controls.status('Scanning clip spatiotemporal persistence & masks…');
+      app.controls.status('Scanning clip spatiotemporal persistence & optical flow…');
       await yieldUI();
       await app.motion.analyzeClipSpatiotemporal();
+      if (cfg.flowTrack || state.showMotionOverlay) await app.motionField.computeAllFrameFlows();
       for (let i = 0; i < state.frames.length; i++) {
         if (state.stop) break;
         state.selected = i;
@@ -294,6 +295,7 @@
     }
     try {
       await app.motion.analyzeClipSpatiotemporal();
+      if (cfg.flowTrack || state.showMotionOverlay) await app.motionField.computeAllFrameFlows();
       for (let i = first; i < state.frames.length && !state.stop; i++) {
         state.selected = i;
         state.source = app.images.activeFrameImg(state.frames[i]);

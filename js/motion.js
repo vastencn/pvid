@@ -113,8 +113,8 @@
     }
   }
 
-  // Track translation and scale changes along the sampled motion path.
-  function advectBlobAlongSamples(originRec, blobId, nBlobs, chainImgs, cutoff, maxTravelPct) {
+  // Track translation and scale along the sampled motion path.
+  function advectBlobAlongSamples(originRec, blobId, nBlobs, chainImgs, cutoff, maxTravelPct, traj = null) {
     if (!originRec[2] || !originRec[3] || !chainImgs.length) return null;
     const w0 = chainImgs[0].w,
       h0 = chainImgs[0].h,
@@ -128,9 +128,56 @@
       curY = startY;
     const baseRNorm = (originRec[2] / 255) * cfg.maxRadius;
     const patchR = clamp(Math.round(baseRNorm * Math.min(w0, h0) * 0.32), 2, 6);
+    let resolvedByFlow = false;
+
+    if (traj && !traj.occluded) {
+      const predX = traj.x * (w0 - 1),
+        predY = traj.y * (h0 - 1);
+      if (Math.hypot(predX - startX, predY - startY) <= maxTotalPx + 1) {
+        const last = chainImgs[chainImgs.length - 1];
+        let bestX = Math.round(predX),
+          bestY = Math.round(predY),
+          bestErr = Infinity;
+        for (let dy = -2; dy <= 2; dy++) {
+          for (let dx = -2; dx <= 2; dx++) {
+            const tx = clamp(Math.round(predX) + dx, 0, w0 - 1),
+              ty = clamp(Math.round(predY) + dy, 0, h0 - 1),
+              ck = (ty * w0 + tx) * 4,
+              fgVal = state.grayMode
+                ? last.raw[ck]
+                : Math.max(last.raw[ck], last.raw[ck + 1], last.raw[ck + 2]);
+            if (fgVal <= cutoff || Math.hypot(tx - startX, ty - startY) > maxTotalPx + 0.5) continue;
+            let err = (dx * dx + dy * dy) * 3;
+            for (let py = -patchR; py <= patchR; py += 2) {
+              const sy1 = clamp(Math.round(startY) + py, 0, h0 - 1) * w0,
+                sy2 = clamp(ty + py, 0, h0 - 1) * w0;
+              for (let px = -patchR; px <= patchR; px += 2) {
+                const k1 = (sy1 + clamp(Math.round(startX) + px, 0, w0 - 1)) * 4,
+                  k2 = (sy2 + clamp(tx + px, 0, w0 - 1)) * 4,
+                  dr = chainImgs[0].rgb[k1] - last.rgb[k2],
+                  dg = chainImgs[0].rgb[k1 + 1] - last.rgb[k2 + 1],
+                  db = chainImgs[0].rgb[k1 + 2] - last.rgb[k2 + 2];
+                err += dr * dr + dg * dg + db * db;
+              }
+            }
+            if (err < bestErr) {
+              bestErr = err;
+              bestX = tx;
+              bestY = ty;
+            }
+          }
+        }
+        if (Number.isFinite(bestErr)) {
+          curX = bestX;
+          curY = bestY;
+          resolvedByFlow = true;
+        }
+      }
+    }
+
     const stepCap = Math.max(2, Math.ceil((maxTotalPx / Math.max(1, chainImgs.length - 1)) * 1.35));
 
-    for (let s = 0; s < chainImgs.length - 1; s++) {
+    for (let s = 0; !resolvedByFlow && s < chainImgs.length - 1; s++) {
       const prev = chainImgs[s],
         next = chainImgs[s + 1],
         w = prev.w,

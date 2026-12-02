@@ -289,6 +289,7 @@
     state.sourcePixels = null;
     state.reference = null;
     state.weights = null;
+    state.lossWeights = null;
     state.importance = null;
     state.priorityMap = null;
     state.bestResidual = null;

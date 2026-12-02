@@ -217,6 +217,7 @@
       state.reference.set(p.subarray(y * w * 4, (y + 1) * w * 4), (h - 1 - y) * w * 4);
     const maps = app.priority.buildFrameMaps(w, h, state.reference, state.foreground);
     state.weights = maps.weights;
+    state.lossWeights = maps.lossWeights;
     state.importance = maps.importance;
     state.sourceEdge = maps.sourceEdge;
     state.complexityMap = maps.complexityMap;

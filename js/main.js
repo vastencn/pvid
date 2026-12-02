@@ -248,6 +248,7 @@
         intervalPair: app.stagger.intervalPair,
         playbackRecords: app.stagger.playbackRecords,
         priority: app.priority,
+        motionField: app.motionField,
         runContaminationPasses: app.contamination.runContaminationPasses,
         project: app.project,
       };

@@ -8,7 +8,8 @@
   let renderedFrames, trackSignature, rulerDuration, displayedAspect;
   let frameButtons = [],
     maskButtons = [],
-    priorityTrack;
+    priorityTrack,
+    motionTrack;
   let paintFrame;
 
   function timeLabel(seconds) {
@@ -105,6 +106,13 @@
     if (state.baking || state.extracting || !state.source) return;
     state.showPriorityOverlay = !state.showPriorityOverlay;
     if (state.showPriorityOverlay) app.images.prepare(state.selected, false);
+    app.masks.drawSourceDisplay();
+    renderTracks();
+  }
+
+  function toggleMotionLayer() {
+    if (state.baking || state.extracting || state.frames.length < 2 || !state.source) return;
+    state.showMotionOverlay = !state.showMotionOverlay;
     app.masks.drawSourceDisplay();
     renderTracks();
   }
@@ -225,6 +233,7 @@
     frameButtons = [];
     maskButtons = [];
     priorityTrack = null;
+    motionTrack = null;
     if (!frames.length && !state.singleColorImg) return;
     const label = frames.length ? (state.videoFile ? 'Source video' : 'Particle clip') : 'Source image';
     const track = createTrack(label, () => chooseSource(state.selected), true);
@@ -259,6 +268,18 @@
       const span = createSpan('editor-priority-span', 'Heatmap settings', 0, 1, openSettings);
       body.append(span);
       priorityTrack = { heading, visibility, settings, span };
+    }
+    if (frames.length > 1 && frames[0]?.imgColor) {
+      const { heading, visibility, body } = createTrack(
+        'Motion flow',
+        toggleMotionLayer,
+        false,
+        toggleMotionLayer,
+      );
+      const mSpan = createSpan('editor-motion-span', 'Optical flow + occlusion', 0, 1, toggleMotionLayer);
+      mSpan.title = 'Toggle dense optical flow vectors & magenta occlusion overlay';
+      body.append(mSpan);
+      motionTrack = { heading, visibility, span: mSpan };
     }
     for (const mask of masks) {
       const select = () => app.masks.selectMask(mask.id);
@@ -319,6 +340,12 @@
         button.setAttribute('aria-controls', 'priorityModal');
       }
       priorityTrack.span.classList.toggle('is-hidden-layer', !state.showPriorityOverlay);
+    }
+    if (motionTrack) {
+      motionTrack.heading.setAttribute('aria-pressed', state.showMotionOverlay);
+      motionTrack.visibility.setAttribute('aria-pressed', state.showMotionOverlay);
+      motionTrack.span.setAttribute('aria-pressed', state.showMotionOverlay);
+      motionTrack.span.classList.toggle('is-hidden-layer', !state.showMotionOverlay);
     }
     for (const { heading, visibility, span, selectSpan, id } of maskButtons) {
       const active = id === state.activeMaskId;

@@ -152,13 +152,25 @@
     }
     const sc = s.getContext('2d');
     function drawOverlay() {
-      if (!showOverlay || !state.showPriorityOverlay || !state.source) return;
-      const heatmap = app.priority.renderHeatmap();
-      if (!heatmap) return;
-      sc.save();
-      sc.globalAlpha = cfg.priorityOpacity;
-      sc.drawImage(heatmap, 0, 0, sw, sh);
-      sc.restore();
+      if (!showOverlay || !state.source) return;
+      if (state.showPriorityOverlay) {
+        const heatmap = app.priority.renderHeatmap();
+        if (heatmap) {
+          sc.save();
+          sc.globalAlpha = cfg.priorityOpacity;
+          sc.drawImage(heatmap, 0, 0, sw, sh);
+          sc.restore();
+        }
+      }
+      if (state.showMotionOverlay && state.frames.length > 1) {
+        const flowCanvas = app.motionField.renderMotionOverlay(state.selected);
+        if (flowCanvas) {
+          sc.save();
+          sc.globalAlpha = 0.78;
+          sc.drawImage(flowCanvas, 0, 0, sw, sh);
+          sc.restore();
+        }
+      }
     }
     const m = getActiveMask();
     if (m && m.visible !== false) {
