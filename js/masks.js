@@ -11,6 +11,7 @@
 
   // A selected mask receives brush strokes. Otherwise strokes apply to the selected frame.
   let maskSeq = 1;
+  const fullLayers = new WeakMap();
 
   let paintTool = 'brush',
     brushRadius = 26,
@@ -26,6 +27,40 @@
     x.fillStyle = '#ffffff';
     x.fillRect(0, 0, c.width, c.height);
     return c;
+  }
+
+  function reframeLayer(layer, previous, next, full, size, fullSize) {
+    const original = fullLayers.get(layer) || createWhiteLayer(fullSize.width, fullSize.height);
+    const scaleX = original.width / full.width;
+    const scaleY = original.height / full.height;
+    original
+      .getContext('2d')
+      .drawImage(
+        layer,
+        previous.x * scaleX,
+        previous.y * scaleY,
+        previous.width * scaleX,
+        previous.height * scaleY,
+      );
+    if (app.crop.sameRegion(next, full)) return original;
+
+    const cropped = createWhiteLayer(size.width, size.height);
+    cropped
+      .getContext('2d')
+      .drawImage(
+        original,
+        next.x * scaleX,
+        next.y * scaleY,
+        next.width * scaleX,
+        next.height * scaleY,
+        0,
+        0,
+        size.width,
+        size.height,
+      );
+    // Keep strokes outside the visible crop available when the crop expands.
+    fullLayers.set(cropped, original);
+    return cropped;
   }
 
   function ensureDefaultMask(w, h, nf = 1) {
@@ -479,6 +514,16 @@
     srcScreen.addEventListener('pointerdown', (e) => {
       if (state.baking || state.extracting || (!state.source && !getActiveMask())) return;
       if (!state.frames.length && !state.singleColorImg && !getActiveMask()) return;
+      if (state.videoCrop) {
+        const bounds = $('sourceCanvas').getBoundingClientRect();
+        if (
+          e.clientX < bounds.left ||
+          e.clientX > bounds.right ||
+          e.clientY < bounds.top ||
+          e.clientY > bounds.bottom
+        )
+          return;
+      }
       srcScreen.setPointerCapture(e.pointerId);
       isPainting = true;
       paintEraseNow = e.button === 2 || e.altKey || paintTool === 'erase';
@@ -517,6 +562,7 @@
       const m = getActiveMask();
       state.editRevision++;
       if (m) {
+        fullLayers.delete(m.canvas);
         const ctx = m.canvas.getContext('2d');
         ctx.fillStyle = '#ffffff';
         ctx.fillRect(0, 0, m.canvas.width, m.canvas.height);
@@ -589,6 +635,7 @@
 
   app.masks = {
     bindMaskControls,
+    reframeLayer,
     ensureDefaultMask,
     getActiveMask,
     compositeMaskedSource,

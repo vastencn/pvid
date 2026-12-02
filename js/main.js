@@ -11,6 +11,7 @@
 
   app.controls.initializeControls();
   app.masks.bindMaskControls();
+  app.crop.bindControls();
 
   $('openImage').onclick = () => $('imageFile').click();
 

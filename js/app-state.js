@@ -98,6 +98,7 @@ const SwarmBaker = (() => {
     clipPlaying: false,
     extracting: false,
     videoFile: null,
+    videoCrop: null,
     motionExtractedCount: -1,
     bakedGroups: 3,
     bakedMaxGroups: 6,

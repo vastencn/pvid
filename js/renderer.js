@@ -35,7 +35,11 @@ float priority=(float(id)+.5)/float(max(uCount*(1+uInner+uOuter),1));gl_Position
 
   function dimensions() {
     const aspect = state.sourceW / state.sourceH;
-    const w = Math.max(1, Math.round(cfg.renderW)),
+    const requestedWidth = Math.round(cfg.renderW);
+    const w = Math.max(
+        1,
+        state.videoCrop ? Math.min(requestedWidth, Math.round(1024 * aspect)) : requestedWidth,
+      ),
       h = state.importedDims ? state.importedDims.h : Math.max(1, Math.min(1024, Math.round(w / aspect)));
     const bw = Math.max(1, Math.round(w * cfg.blurScale)),
       bh = state.importedDims ? state.importedDims.bh : Math.max(1, Math.round(h * cfg.blurScale));
@@ -408,8 +412,9 @@ float priority=(float(id)+.5)/float(max(uCount*(1+uInner+uOuter),1));gl_Position
   let previewLimit = 0;
 
   function previewDimensions() {
+    const view = $('view');
     const aspect = state.sourceW / state.sourceH,
-      cssW = $('view').parentElement.clientWidth || 640,
+      cssW = state.videoCrop ? Math.max(1, view.clientWidth) : view.parentElement.clientWidth || 640,
       dpr = window.devicePixelRatio || 1;
     const max =
       previewLimit ||

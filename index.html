@@ -17,6 +17,7 @@
     <script defer src="js/optimizer.js"></script>
     <script defer src="js/swm.js"></script>
     <script defer src="js/timeline.js"></script>
+    <script defer src="js/crop.js"></script>
     <script defer src="js/video.js"></script>
     <script defer src="js/main.js"></script>
   </head>
@@ -138,6 +139,9 @@
                 Clear strokes
               </button>
               <button type="button" id="addMaskTop">+ Add Mask</button>
+              <button type="button" id="cropVideo" class="toolbtn" aria-haspopup="dialog" disabled>
+                Crop
+              </button>
               <small id="editTargetLabel" style="margin-left: auto; color: var(--accent); font-weight: 600"
                 >Editing: Frame 1</small
               >
@@ -219,6 +223,31 @@
         </section>
       </div>
     </main>
+    <dialog id="cropDialog" aria-labelledby="cropTitle" aria-describedby="cropHint">
+      <form method="dialog" class="crop-form">
+        <h2 id="cropTitle">Crop video</h2>
+        <p id="cropHint" class="muted">Drag over the area to keep in every frame.</p>
+        <div id="cropStage" hidden>
+          <video id="cropPreview" muted playsinline preload="auto" aria-hidden="true"></video>
+          <div id="cropSelection" aria-hidden="true"></div>
+        </div>
+        <p id="cropStatus" role="status"></p>
+        <fieldset id="cropFields" disabled>
+          <legend>Crop rectangle (pixels)</legend>
+          <div class="crop-fields">
+            <label>Left <input id="cropX" type="number" step="1" min="0" required /></label>
+            <label>Top <input id="cropY" type="number" step="1" min="0" required /></label>
+            <label>Width <input id="cropWidth" type="number" step="1" min="1" required /></label>
+            <label>Height <input id="cropHeight" type="number" step="1" min="1" required /></label>
+          </div>
+        </fieldset>
+        <div class="crop-actions">
+          <button type="button" id="cropFullFrame" disabled>Full frame</button>
+          <button type="button" id="cropCancel" autofocus>Cancel</button>
+          <button type="submit" id="cropApply" class="primary" disabled>Apply crop</button>
+        </div>
+      </form>
+    </dialog>
     <div class="footer">
       SWM4+ · Non-Destructive Timeline Masks & Frame Paint · 3-Pass Spatiotemporal Coarse-to-Fine · Dual
       Color/Gray

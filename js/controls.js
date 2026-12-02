@@ -257,6 +257,7 @@
       $(k).disabled = v;
     $('extract').disabled = v || !state.videoFile;
     $('extractGray').disabled = v || !state.videoFile;
+    $('cropVideo').disabled = v || !state.videoFile;
     $('stop').disabled = !v;
     $('refine').disabled = v || !state.source;
     $('bake').disabled = v || !state.source;

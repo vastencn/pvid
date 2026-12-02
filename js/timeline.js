@@ -20,6 +20,8 @@
     state.clipPosition = 0;
     state.clipPlaying = false;
     state.videoFile = null;
+    state.videoCrop = null;
+    app.crop.syncPreview();
     state.previewPair = null;
     state.temporalAnchor = null;
     if (resetMasks) {
@@ -56,6 +58,7 @@
     $('clipPlay').disabled =
       state.baking || state.extracting || state.frames.length < 2 || state.frames.some((f) => !f.data);
     $('clipReset').disabled = state.baking || state.extracting;
+    $('cropVideo').disabled = state.baking || state.extracting || !state.videoFile;
   }
 
   function selectFrame(i) {
