@@ -163,6 +163,7 @@
       state.bakedMaxGroups = Math.min(clamp(Math.max(cfg.updateGroups, cfg.maxUpdateGroups), 3, 31), cap);
       state.motionExtractedCount = sampleCount;
       state.videoFile = file;
+      state.videoDuration = v.duration;
       state.videoCrop = isCropped ? region : null;
       state.clipInterval = interval;
       state.frames = next;

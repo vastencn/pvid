@@ -297,7 +297,8 @@
     ctx.font = '16px system-ui';
     ctx.textAlign = 'center';
     ctx.fillText('SWM asset — original image not stored', c.width / 2, c.height / 2);
-    $('frameGrid').replaceChildren();
+    if (app.editorTimeline) app.editorTimeline.renderTracks();
+    else $('frameGrid').replaceChildren();
     $('maskBar').hidden = true;
     $('refine').disabled = true;
     $('bake').disabled = true;

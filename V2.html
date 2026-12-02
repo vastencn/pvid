@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Video editor</title>
+
+    <link rel="stylesheet" href="styles.css" />
+    <link rel="stylesheet" href="styles-v2.css" />
+    <script defer src="js/app-state.js"></script>
+    <script defer src="js/controls.js"></script>
+    <script defer src="js/renderer.js"></script>
+    <script defer src="js/masks.js"></script>
+    <script defer src="js/images.js"></script>
+    <script defer src="js/stagger.js"></script>
+    <script defer src="js/motion.js"></script>
+    <script defer src="js/blob-candidates.js"></script>
+    <script defer src="js/optimizer.js"></script>
+    <script defer src="js/swm.js"></script>
+    <script defer src="js/timeline.js"></script>
+    <script defer src="js/crop.js"></script>
+    <script defer src="js/video.js"></script>
+    <script defer src="js/editor-timeline.js"></script>
+    <script defer src="js/main.js"></script>
+  </head>
+  <body class="editor-v2">
+    <main class="editor-workspace">
+      <aside id="controls" aria-label="Settings">
+        <section>
+          <h2>Media</h2>
+          <div id="drop">Drop an image or video here</div>
+          <div class="buttons">
+            <button id="openImage">Load image</button><button id="openVideo">Load video</button
+            ><button id="sample">Sample</button>
+          </div>
+          <input id="imageFile" type="file" accept="image/*" hidden /><input
+            id="videoFile"
+            type="file"
+            accept="video/*,.mp4,.webm,.mov,.m4v"
+            hidden
+          />
+          <div class="control">
+            <label for="interval">Snapshot interval (seconds)</label
+            ><input id="interval" type="number" min="0.05" max="3600" step="0.05" value="1" />
+          </div>
+          <div class="buttons">
+            <button id="extract" disabled>Re-extract frames</button
+            ><button id="extractGray" disabled>Extract grayscale</button>
+          </div>
+          <p class="tiny muted" id="clipInfo">No video loaded.</p>
+          <div class="buttons" style="margin-top: 7px">
+            <button id="import">Import SWM</button><button id="export">Export color</button
+            ><button id="exportGray">Export grayscale</button>
+          </div>
+          <div class="editor-export">
+            <button id="savePNG">Save PNG</button>
+            <label><input id="grayModeToggle" type="checkbox" /> Grayscale</label>
+          </div>
+          <input id="swmFile" type="file" accept=".swm,application/octet-stream" hidden />
+        </section>
+        <details open>
+          <summary>Blob fitting & dynamic stagger</summary>
+          <div id="fitControls"></div>
+          <div class="staggerbox">
+            <div id="staggerInfo">—</div>
+            <button type="button" class="subtlebtn" id="matchBudgetBtn">Match 3-step byte budget</button>
+          </div>
+          <div class="buttons" style="margin-top: 10px">
+            <button class="primary" id="bake">Bake image</button><button id="refine">Refine</button
+            ><button id="stop" disabled>Stop</button>
+          </div>
+        </details>
+        <details>
+          <summary>Swarm construction</summary>
+          <div id="swarmControls"></div>
+        </details>
+        <details>
+          <summary>Motion</summary>
+          <div id="motionControls"></div>
+        </details>
+        <details>
+          <summary>Raw rendering & fitting</summary>
+          <div id="renderControls"></div>
+        </details>
+        <details>
+          <summary>Source preparation</summary>
+          <div id="sourceControls"></div>
+        </details>
+        <details>
+          <summary>Optimization tuning</summary>
+          <div id="optControls"></div>
+        </details>
+      </aside>
+      <section class="editor-viewer" aria-label="Video previews">
+        <div class="editor-monitors">
+          <section class="editor-monitor" aria-label="Source preview">
+            <div class="previewhead">
+              <b id="sourceTitle">Source video</b><small id="sourceDim">—</small>
+            </div>
+            <div class="screen paintscreen editor-screen" id="sourceScreen">
+              <canvas id="sourceCanvas" width="640" height="360"></canvas>
+              <div id="originalWindow" hidden><video id="originalVideo" muted playsinline preload="auto" aria-hidden="true"></video></div>
+              <canvas class="overlay" id="brushOverlay" style="display: block"></canvas>
+            </div>
+          </section>
+          <section class="editor-monitor" aria-label="Particle preview">
+            <div class="previewhead">
+              <b id="reconTitle">Particle video</b><small id="renderDim">—</small>
+            </div>
+            <div class="screen editor-screen">
+              <canvas id="view" width="640" height="360"></canvas>
+              <canvas class="overlay" id="overlay"></canvas>
+            </div>
+          </section>
+        </div>
+            <div class="paintbar">
+              <button
+                type="button"
+                id="toolBrush"
+                class="toolbtn active"
+                title="Paint black to mask out details"
+              >
+                Brush (Black)
+              </button>
+              <button
+                type="button"
+                id="toolErase"
+                class="toolbtn"
+                title="Erase painted strokes on active Mask or Frame (or Right-Click drag)"
+              >
+                Eraser
+              </button>
+              <label
+                style="display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: #bed3ce"
+                >Size <input id="brushSize" type="range" min="2" max="140" value="26" /><span
+                  id="brushSizeVal"
+                  style="width: 26px"
+                  >26</span
+                ></label
+              >
+              <button type="button" id="clearLayer" title="Clear strokes on current Mask or Frame">
+                Clear strokes
+              </button>
+              <button type="button" id="addMaskTop">+ Add Mask</button>
+              <button type="button" id="cropVideo" class="toolbtn" aria-haspopup="dialog" disabled>
+                Crop
+              </button>
+              <small id="editTargetLabel" style="margin-left: auto; color: var(--accent); font-weight: 600"
+                >Editing: Frame 1</small
+              >
+            </div>
+            <div id="maskBar" class="maskbar" hidden>
+              <b id="maskNameLabel" style="color: var(--accent)">Mask 1</b>
+              <label>Start <input id="maskStart" type="number" min="1" max="1" value="1" /></label>
+              <label>End <input id="maskEnd" type="number" min="1" max="1" value="1" /></label>
+              <label
+                style="display: inline-flex; align-items: center; gap: 4px; cursor: pointer"
+                title="Faintly show frame underneath white mask while drawing"
+                ><input id="maskGhost" type="checkbox" checked /> Ghost ref</label
+              >
+              <button type="button" id="deleteMask" class="dangerbtn" style="margin-left: auto">
+                Delete mask
+              </button>
+            </div>
+      </section>
+      <aside class="editor-inspector" aria-label="Stats and optimizer">
+        <div class="editor-panel-head">
+          <h2>Preview</h2>
+          <button id="play" class="toolbtn active" type="button" aria-pressed="true">Motion on</button>
+        </div>
+          <div class="metrics">
+            <div class="metric">
+              <small id="bytesLabel">Asset size (Color / Gray)</small><strong id="bytes">—</strong>
+            </div>
+            <div class="metric">
+              <small>Active / allocated blobs</small><strong id="blobMetric">—</strong>
+            </div>
+            <div class="metric"><small>Active swarm points</small><strong id="pointMetric">—</strong></div>
+            <div class="metric"><small>Fit RMSE</small><strong id="errorMetric">—</strong></div>
+          </div>
+          <div class="statusline" style="margin-top: 12px">
+            <b>Optimizer</b><small id="evalCount">0 evaluations</small>
+          </div>
+          <progress id="progress" value="0" max="1"></progress>
+          <div id="status">Initializing renderer…</div>
+          <div class="warning" id="warning"></div>
+          <div id="log"></div>
+        <small class="muted" id="backend">Initializing renderer</small>
+      </aside>
+      <section class="editor-timeline" aria-label="Timeline">
+        <div class="editor-transport" id="clipBar">
+          <h2>Timeline</h2>
+          <button id="clipReset" type="button" disabled>First frame</button>
+          <button id="clipPlay" type="button" disabled>Play clip</button>
+          <label><input id="loopClip" type="checkbox" /> Loop</label>
+          <output id="clipTime">0.00 / 0.00 s</output>
+        </div>
+        <div class="editor-track-scroll">
+          <div class="editor-track-sheet" id="trackSheet">
+            <div class="editor-ruler">
+              <div class="editor-track-label">Tracks</div>
+              <div class="editor-ruler-body">
+                <div id="editorTicks" aria-hidden="true"></div>
+                <input id="clipSeek" type="range" min="0" max="1" step="0.001" value="0" aria-label="Timeline position" disabled />
+              </div>
+            </div>
+            <div id="frameGrid"></div>
+            <div class="editor-playhead" aria-hidden="true"></div>
+          </div>
+        </div>
+      </section>
+    </main>
+    <dialog id="cropDialog" aria-labelledby="cropTitle" aria-describedby="cropHint">
+      <form method="dialog" class="crop-form">
+        <h2 id="cropTitle">Crop video</h2>
+        <p id="cropHint" class="muted">Drag over the area to keep in every frame.</p>
+        <div id="cropStage" hidden>
+          <video id="cropPreview" muted playsinline preload="auto" aria-hidden="true"></video>
+          <div id="cropSelection" aria-hidden="true"></div>
+        </div>
+        <p id="cropStatus" role="status"></p>
+        <fieldset id="cropFields" disabled>
+          <legend>Crop rectangle (pixels)</legend>
+          <div class="crop-fields">
+            <label>Left <input id="cropX" type="number" step="1" min="0" required /></label>
+            <label>Top <input id="cropY" type="number" step="1" min="0" required /></label>
+            <label>Width <input id="cropWidth" type="number" step="1" min="1" required /></label>
+            <label>Height <input id="cropHeight" type="number" step="1" min="1" required /></label>
+          </div>
+        </fieldset>
+        <div class="crop-actions">
+          <button type="button" id="cropFullFrame" disabled>Full frame</button>
+          <button type="button" id="cropCancel" autofocus>Cancel</button>
+          <button type="submit" id="cropApply" class="primary" disabled>Apply crop</button>
+        </div>
+      </form>
+    </dialog>
+  </body>
+</html>

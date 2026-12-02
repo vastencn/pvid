@@ -414,7 +414,7 @@ float priority=(float(id)+.5)/float(max(uCount*(1+uInner+uOuter),1));gl_Position
   function previewDimensions() {
     const view = $('view');
     const aspect = state.sourceW / state.sourceH,
-      cssW = state.videoCrop ? Math.max(1, view.clientWidth) : view.parentElement.clientWidth || 640,
+      cssW = state.videoCrop || app.editorTimeline ? Math.max(1, view.clientWidth) : view.parentElement.clientWidth || 640,
       dpr = window.devicePixelRatio || 1;
     const max =
       previewLimit ||
@@ -497,8 +497,10 @@ float priority=(float(id)+.5)/float(max(uCount*(1+uInner+uOuter),1));gl_Position
     ) {
       state.lastDraw = now;
       redraw(state.time);
-      $('phase').value = state.time % 20;
-      $('phaseVal').textContent = (state.time % 20).toFixed(2);
+      if ($('phase')) {
+        $('phase').value = state.time % 20;
+        $('phaseVal').textContent = (state.time % 20).toFixed(2);
+      }
     }
   }
 

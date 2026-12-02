@@ -272,6 +272,11 @@
 
   // Build the mask and frame cards, highlighting the frames covered by a mask.
   function renderGrid() {
+    if (app.editorTimeline) {
+      if (state.source) ensureDefaultMask(state.sourceW, state.sourceH, Math.max(1, state.frames.length));
+      app.editorTimeline.renderTracks();
+      return;
+    }
     const grid = $('frameGrid');
     grid.replaceChildren();
     if (!state.source && !state.frames.length && !state.singleColorImg) return;
@@ -300,14 +305,7 @@
             : `Frames ${m.start + 1}–${m.end + 1}`;
       label.textContent = `${m.name} · ${spanTxt}`;
       b.append(label);
-      b.onclick = () => {
-        if (!state.baking && !state.extracting) {
-          state.activeMaskId = m.id;
-          updateMaskBarUI();
-          drawSourceDisplay();
-          renderGrid();
-        }
-      };
+      b.onclick = () => selectMask(m.id);
       slot.append(b);
       grid.append(slot);
     }
@@ -390,6 +388,18 @@
       slot.append(b);
       grid.append(slot);
     });
+  }
+
+  function selectMask(id) {
+    if (state.baking || state.extracting) return;
+    if (app.editorTimeline) {
+      state.clipPlaying = false;
+      app.timeline.updateClipUI();
+    }
+    state.activeMaskId = id;
+    updateMaskBarUI();
+    drawSourceDisplay();
+    renderGrid();
   }
 
   function insertNewMask() {
@@ -514,7 +524,7 @@
     srcScreen.addEventListener('pointerdown', (e) => {
       if (state.baking || state.extracting || (!state.source && !getActiveMask())) return;
       if (!state.frames.length && !state.singleColorImg && !getActiveMask()) return;
-      if (state.videoCrop) {
+      if (state.videoCrop || app.editorTimeline) {
         const bounds = $('sourceCanvas').getBoundingClientRect();
         if (
           e.clientX < bounds.left ||
@@ -524,6 +534,7 @@
         )
           return;
       }
+      app.editorTimeline?.beginFramePaint();
       srcScreen.setPointerCapture(e.pointerId);
       isPainting = true;
       paintEraseNow = e.button === 2 || e.altKey || paintTool === 'erase';
@@ -635,6 +646,7 @@
 
   app.masks = {
     bindMaskControls,
+    selectMask,
     reframeLayer,
     ensureDefaultMask,
     getActiveMask,

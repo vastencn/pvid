@@ -12,6 +12,7 @@
   app.controls.initializeControls();
   app.masks.bindMaskControls();
   app.crop.bindControls();
+  app.editorTimeline?.bindControls();
 
   $('openImage').onclick = () => $('imageFile').click();
 
@@ -75,24 +76,25 @@
 
   $('play').onclick = () => {
     state.playing = !state.playing;
-    $('play').textContent = state.playing ? 'Pause motion' : 'Play motion';
+    if (app.editorTimeline) app.editorTimeline.syncMotion();
+    else $('play').textContent = state.playing ? 'Pause motion' : 'Play motion';
     state.lastClock = 0;
     state.dirty = true;
   };
 
-  $('resetTime').onclick = () => {
+  if ($('resetTime')) $('resetTime').onclick = () => {
     state.time = 0;
     state.dirty = true;
   };
 
-  $('phase').oninput = (e) => {
+  if ($('phase')) $('phase').oninput = (e) => {
     state.playing = false;
     $('play').textContent = 'Play motion';
     state.time = Number(e.target.value);
     state.dirty = true;
   };
 
-  $('showCenters').onclick = () => {
+  if ($('showCenters')) $('showCenters').onclick = () => {
     state.showCenters = !state.showCenters;
     $('showCenters').textContent = state.showCenters ? 'Hide blob centers' : 'Show blob centers';
     app.renderer.drawCenters();
@@ -140,11 +142,12 @@
   };
 
   $('clipPlay').onclick = () => {
-    if (state.frames.some((f) => !f.data)) return;
+    if ($('clipPlay').disabled) return;
     if (state.clipPlaying) {
       state.clipPlaying = false;
     } else {
       if (state.clipPosition >= app.timeline.clipDuration()) state.clipPosition = 0;
+      app.editorTimeline?.leavePaint();
       state.clipPlaying = true;
       state.lastClock = 0;
       app.timeline.applyTimeline();
@@ -153,6 +156,7 @@
   };
 
   $('clipReset').onclick = () => {
+    app.editorTimeline?.leavePaint();
     state.activeMaskId = null;
     app.masks.updateMaskBarUI();
     app.timeline.selectFrame(0);

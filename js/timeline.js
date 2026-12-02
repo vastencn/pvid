@@ -20,6 +20,7 @@
     state.clipPosition = 0;
     state.clipPlaying = false;
     state.videoFile = null;
+    state.videoDuration = 0;
     state.videoCrop = null;
     app.crop.syncPreview();
     state.previewPair = null;
@@ -37,11 +38,13 @@
   }
 
   function clipDuration() {
+    if (app.editorTimeline && state.videoDuration) return state.videoDuration;
     return (state.frames.length * state.clipInterval) / 1000;
   }
 
   function updateClipUI() {
     const multi = state.frames.length > 0;
+    const seekable = multi && (app.editorTimeline || state.frames.every((f) => f.data));
     $('bake').textContent = multi
       ? state.grayMode
         ? 'Bake all (Grayscale)'
@@ -49,23 +52,24 @@
       : state.grayMode
         ? 'Bake image (Grayscale)'
         : 'Bake image';
-    $('clipBar').hidden = !multi;
+    $('clipBar').hidden = !multi && !app.editorTimeline;
     $('clipSeek').max = clipDuration() || 1;
-    $('clipSeek').disabled = state.baking || state.extracting || state.frames.some((f) => !f.data);
+    $('clipSeek').disabled = state.baking || state.extracting || !seekable;
     $('clipSeek').value = state.clipPosition;
     $('clipTime').textContent = state.clipPosition.toFixed(2) + ' / ' + clipDuration().toFixed(2) + ' s';
     $('clipPlay').textContent = state.clipPlaying ? 'Pause clip' : 'Play clip';
-    $('clipPlay').disabled =
-      state.baking || state.extracting || state.frames.length < 2 || state.frames.some((f) => !f.data);
-    $('clipReset').disabled = state.baking || state.extracting;
+    $('clipPlay').disabled = state.baking || state.extracting || !seekable || (!app.editorTimeline && state.frames.length < 2);
+    $('clipReset').disabled = state.baking || state.extracting || !multi;
+    $('loopClip').disabled = $('clipPlay').disabled;
     $('cropVideo').disabled = state.baking || state.extracting || !state.videoFile;
+    app.editorTimeline?.syncTransport();
   }
 
-  function selectFrame(i) {
+  function selectFrame(i, position = state.frames[i]?.at, keepPlaying = false) {
     if (!state.frames[i]) return;
-    state.clipPlaying = false;
+    if (!keepPlaying) state.clipPlaying = false;
     state.selected = i;
-    state.clipPosition = state.frames[i].at;
+    state.clipPosition = position;
     state.previewPair = null;
     const f = state.frames[i];
     f.img = app.images.activeFrameImg(f);
@@ -93,10 +97,19 @@
   }
 
   function applyTimeline() {
-    if (!state.frames.length || state.frames.some((f) => !f.data)) return;
+    if (!state.frames.length) return;
     const q = (state.clipPosition * 1000) / state.clipInterval,
       i = Math.min(state.frames.length - 1, Math.floor(q)),
       j = Math.min(i + 1, state.frames.length - 1);
+    if (state.frames.some((f) => !f.data)) {
+      if (!app.editorTimeline) return;
+      if (i !== state.selected) {
+        selectFrame(i, state.clipPosition, true);
+        app.masks.renderGrid();
+      }
+      updateClipUI();
+      return;
+    }
     state.previewPair =
       i === j
         ? { a: state.frames[i].data, b: state.frames[i].data, mix: 0 }
@@ -113,11 +126,13 @@
         c.height = f.thumb.height;
         c.getContext('2d').drawImage(f.thumb, 0, 0);
       }
+      if (state.activeMaskId && app.editorTimeline) app.masks.drawSourceDisplay();
       app.masks.renderGrid();
       app.controls.metrics();
     }
     $('clipSeek').value = state.clipPosition;
     $('clipTime').textContent = state.clipPosition.toFixed(2) + ' / ' + clipDuration().toFixed(2) + ' s';
+    app.editorTimeline?.syncTransport();
     if (!state.clipPlaying) state.dirty = true;
   }
 
