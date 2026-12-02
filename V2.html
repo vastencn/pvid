@@ -93,6 +93,10 @@
           <summary>Motion</summary>
           <div id="motionControls"></div>
         </details>
+        <details open>
+          <summary>Motion field (optical flow)</summary>
+          <div id="flowControls"></div>
+        </details>
         <details>
           <summary>Raw rendering & fitting</summary>
           <div id="renderControls"></div>
@@ -270,6 +274,20 @@
           <button type="submit" id="cropApply" class="primary" disabled>Apply crop</button>
         </div>
       </form>
+    </dialog>
+    <dialog id="videoLoaderModal" class="video-loader-card" aria-labelledby="loaderTitle">
+      <div class="video-loader-head">
+        <h2 id="loaderTitle">Loading video</h2>
+        <button type="button" id="loaderCancelBtn" autofocus>Cancel</button>
+      </div>
+      <ol class="video-loader-steps" id="loaderSteps">
+        <li>Inspect video metadata</li>
+        <li>Decode timestamped video frames</li>
+        <li>Compute optical flow</li>
+        <li>Build timeline and previews</li>
+      </ol>
+      <progress id="loaderProgress" value="0" max="1"></progress>
+      <p id="loaderDetail" class="tiny muted" role="status"></p>
     </dialog>
   </body>
 </html>

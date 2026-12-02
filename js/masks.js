@@ -163,13 +163,7 @@
         }
       }
       if (state.showMotionOverlay && state.frames.length > 1) {
-        const flowCanvas = app.motionField.renderMotionOverlay(state.selected);
-        if (flowCanvas) {
-          sc.save();
-          sc.globalAlpha = 0.78;
-          sc.drawImage(flowCanvas, 0, 0, sw, sh);
-          sc.restore();
-        }
+        app.motionField.drawMotionOverlay(sc, sw, sh, state.selected);
       }
     }
     const m = getActiveMask();

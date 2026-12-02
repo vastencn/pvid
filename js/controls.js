@@ -229,8 +229,24 @@
       status(
         `Stagger range set to ${cfg.updateGroups}–${cfg.maxUpdateGroups} steps. Rebake all frames to apply.`,
       );
-    if (k === 'motionSampleCount' && state.videoFile && state.motionExtractedCount !== cfg.motionSampleCount)
-      status('Intermediate sample count changed. Next bake will re-extract video while keeping your masks.');
+    if (
+      k === 'motionSampleCount' &&
+      state.videoFile &&
+      state.motionExtractedCount !== cfg.motionSampleCount
+    ) {
+      if (state.videoStream) void app.video.resliceFromStream(state.clipInterval);
+      else status('Next bake will update the motion samples and keep your masks.');
+      return;
+    }
+    if (k === 'flowRes' || k === 'flowFrameStep') {
+      if (state.videoStream) void app.video.recomputeMotionField();
+      else if (state.showMotionOverlay) app.masks.drawSourceDisplay();
+      return;
+    }
+    if (k === 'flowArrowStep') {
+      if (state.showMotionOverlay) app.masks.drawSourceDisplay();
+      return;
+    }
     if (state.frames.length && state.previewPair) app.timeline.selectFrame(state.selected);
     if (['renderW', 'blurScale'].includes(k)) state.importedDims = null;
     if (
@@ -446,6 +462,11 @@
       ['pulse', 'Pulse intensity', 'number', 0, 1, 0.01],
       ['turns', 'Spiral turns', 'number', 0, 8, 0.1],
       ['arms', 'Spiral arms', 'number', 1, 12, 1],
+    ]);
+    controls('flowControls', [
+      ['flowRes', 'Motion field long side (px)', 'number', 128, 640, 1],
+      ['flowFrameStep', 'Motion time step (frames)', 'number', 1, 8, 1],
+      ['flowArrowStep', 'Overlay arrow spacing (px)', 'number', 8, 64, 1],
     ]);
     controls('renderControls', [
       ['renderW', 'Baker analysis width (px)', 'number', 16, 512, 1],

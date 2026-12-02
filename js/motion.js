@@ -10,29 +10,29 @@
   const { clamp, yieldUI } = app.util;
 
   let motionCacheKey = '',
-    motionImgCache = new Map();
+    motionImgCache = new WeakMap();
 
   function activeMotionSampleImg(o) {
     return o ? (state.grayMode ? o.imgGray : o.imgColor) || o.img : null;
   }
 
-  function getMotionImg(img, frameIdx, includeFramePaint = false) {
+  function getMotionImg(img, frameIdx, includeFramePaint = false, maxSide = 256) {
     if (!img) return null;
     const key = `${cfg.sourceBlur}_${cfg.saturation}_${cfg.contrast}_${state.grayMode ? 1 : 0}_${state.refW}_${state.editRevision}`;
     if (key !== motionCacheKey) {
       motionCacheKey = key;
-      motionImgCache = new Map();
+      motionImgCache = new WeakMap();
     }
     let sub = motionImgCache.get(img);
     if (!sub) {
       sub = new Map();
       motionImgCache.set(img, sub);
     }
-    const subKey = frameIdx * 2 + (includeFramePaint ? 1 : 0);
+    const subKey = `${frameIdx}:${includeFramePaint}:${maxSide}`;
     let m = sub.get(subKey);
     if (!m) {
       const masked = app.masks.compositeMaskedSource(img, frameIdx, img.width, img.height, includeFramePaint);
-      m = motionImage(masked);
+      m = motionImage(masked, maxSide);
       sub.set(subKey, m);
     }
     return m;
@@ -299,8 +299,8 @@
     return adv[2] && adv[3] ? adv : null;
   }
 
-  function motionImage(img) {
-    const scale = Math.min(1, 256 / Math.max(img.width, img.height)),
+  function motionImage(img, maxSide) {
+    const scale = Math.min(1, maxSide / Math.max(img.width, img.height)),
       w = Math.max(1, Math.round(img.width * scale)),
       h = Math.max(1, Math.round(img.height * scale));
     const c = document.createElement('canvas');

@@ -22,6 +22,9 @@
     state.clipPosition = 0;
     state.clipPlaying = false;
     state.videoFile = null;
+    state.videoStream = null;
+    state.nativeFlow = null;
+    app.motionField.clearSliceCache();
     state.videoDuration = 0;
     state.videoCrop = null;
     app.crop.syncPreview();
@@ -162,7 +165,7 @@
   async function bakeAll() {
     if (state.videoFile && state.motionExtractedCount !== cfg.motionSampleCount) {
       state.stop = false;
-      if (!(await app.video.loadVideo(state.videoFile))) return;
+      if (!(await app.video.loadVideo(state.videoFile, null, { interval: state.clipInterval }))) return;
     }
     if (!state.frames.length) {
       await app.optimizer.bake(false);

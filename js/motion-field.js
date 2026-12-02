@@ -79,13 +79,31 @@
     return { w: w2, h: h2, raw, rgb };
   }
 
-  function patchCost(a, b, x1, y1, x2, y2, rad) {
+  function patchCost(a, b, x1, y1, x2, y2, rad, gray) {
     const w = a.w,
       h = a.h;
     if (x2 < 0 || x2 >= w || y2 < 0 || y2 >= h) return Infinity;
+    if (Math.min(x1, x2, y1, y2) >= rad && Math.max(x1, x2) + rad < w && Math.max(y1, y2) + rad < h) {
+      const size = rad * 2 + 1;
+      let err = 0;
+      for (let y = -rad; y <= rad; y++) {
+        let k1 = ((y1 + y) * w + x1 - rad) * 4;
+        let k2 = ((y2 + y) * w + x2 - rad) * 4;
+        for (let x = 0; x < size; x++, k1 += 4, k2 += 4) {
+          const dr = a.rgb[k1] - b.rgb[k2];
+          if (gray) err += dr * dr * 3;
+          else {
+            const dg = a.rgb[k1 + 1] - b.rgb[k2 + 1];
+            const db = a.rgb[k1 + 2] - b.rgb[k2 + 2];
+            err += dr * dr + dg * dg + db * db;
+          }
+        }
+      }
+      return err / (size * size);
+    }
     let err = 0,
       cnt = 0;
-    if (state.grayMode) {
+    if (gray) {
       for (let dy = -rad; dy <= rad; dy++) {
         const py1 = clamp(y1 + dy, 0, h - 1) * w,
           py2 = clamp(y2 + dy, 0, h - 1) * w;
@@ -114,7 +132,7 @@
   }
 
   // Compute dense forward velocity (vx, vy in pixels) + occlusion [0..1] from mImgA to mImgB.
-  function solveDirection(mImgA, mImgB, cutoff, maxShiftPx) {
+  function solveDirection(mImgA, mImgB, cutoff, maxShiftPx, gray) {
     const w = mImgA.w,
       h = mImgA.h,
       np = w * h,
@@ -134,7 +152,7 @@
       for (let x = 0; x < cw; x++) {
         const idx = y * cw + x,
           k = idx * 4,
-          fg = state.grayMode ? cA.raw[k] : Math.max(cA.raw[k], cA.raw[k + 1], cA.raw[k + 2]);
+          fg = gray ? cA.raw[k] : Math.max(cA.raw[k], cA.raw[k + 1], cA.raw[k + 2]);
         if (fg <= cutoff) continue;
         const kl = (y * cw + Math.max(0, x - 1)) * 4,
           kr = (y * cw + Math.min(cw - 1, x + 1)) * 4,
@@ -142,7 +160,7 @@
           kd = (Math.min(ch - 1, y + 1) * cw + x) * 4;
         let gradientX = 0,
           gradientY = 0;
-        for (let channel = 0; channel < (state.grayMode ? 1 : 3); channel++) {
+        for (let channel = 0; channel < (gray ? 1 : 3); channel++) {
           gradientX += Math.abs(cA.rgb[kl + channel] - cA.rgb[kr + channel]);
           gradientY += Math.abs(cA.rgb[ku + channel] - cA.rgb[kd + channel]);
         }
@@ -150,12 +168,12 @@
 
         let bestDx = 0,
           bestDy = 0,
-          bestCost = patchCost(cA, cB, x, y, x, y, 2);
+          bestCost = patchCost(cA, cB, x, y, x, y, 2, gray);
         const stride = cSearch > 6 ? 2 : 1;
         for (let dy = -cSearch; dy <= cSearch; dy += stride) {
           for (let dx = -cSearch; dx <= cSearch; dx += stride) {
             if (dx === 0 && dy === 0) continue;
-            const cost = patchCost(cA, cB, x, y, x + dx, y + dy, 2) + (dx * dx + dy * dy) * 1.1;
+            const cost = patchCost(cA, cB, x, y, x + dx, y + dy, 2, gray) + (dx * dx + dy * dy) * 1.1;
             if (cost < bestCost) {
               bestCost = cost;
               bestDx = dx;
@@ -168,7 +186,7 @@
             by = bestDy;
           for (let dy = by - 1; dy <= by + 1; dy++) {
             for (let dx = bx - 1; dx <= bx + 1; dx++) {
-              const cost = patchCost(cA, cB, x, y, x + dx, y + dy, 2) + (dx * dx + dy * dy) * 1.1;
+              const cost = patchCost(cA, cB, x, y, x + dx, y + dy, 2, gray) + (dx * dx + dy * dy) * 1.1;
               if (cost < bestCost) {
                 bestCost = cost;
                 bestDx = dx;
@@ -200,7 +218,7 @@
       for (let x = 0; x < w; x++) {
         const idx = y * w + x,
           k = idx * 4,
-          fgA = state.grayMode ? mImgA.raw[k] : Math.max(mImgA.raw[k], mImgA.raw[k + 1], mImgA.raw[k + 2]);
+          fgA = gray ? mImgA.raw[k] : Math.max(mImgA.raw[k], mImgA.raw[k + 1], mImgA.raw[k + 2]);
         if (fgA <= cutoff) continue;
 
         const cIdx = cy * cw + Math.min(cw - 1, x >> 1),
@@ -216,7 +234,7 @@
             const tx = x + dx,
               ty = y + dy;
             if (tx < 0 || tx >= w || ty < 0 || ty >= h) continue;
-            const photo = patchCost(mImgA, mImgB, x, y, tx, ty, 2),
+            const photo = patchCost(mImgA, mImgB, x, y, tx, ty, 2, gray),
               reg = ((dx - initDx) ** 2 + (dy - initDy) ** 2) * 2.5,
               tot = photo + reg;
             if (tot < bestTotal) {
@@ -228,7 +246,7 @@
           }
         }
         // Keep the propagated estimate when a flat patch cannot distinguish it from zero motion.
-        const zeroPhoto = patchCost(mImgA, mImgB, x, y, x, y, 2);
+        const zeroPhoto = patchCost(mImgA, mImgB, x, y, x, y, 2, gray);
         if (zeroPhoto + 18 < bestPhoto) {
           bestPhoto = zeroPhoto;
           bestDx = 0;
@@ -238,9 +256,7 @@
         const tx = clamp(x + bestDx, 0, w - 1),
           ty = clamp(y + bestDy, 0, h - 1),
           tk = (ty * w + tx) * 4,
-          fgB = state.grayMode
-            ? mImgB.raw[tk]
-            : Math.max(mImgB.raw[tk], mImgB.raw[tk + 1], mImgB.raw[tk + 2]);
+          fgB = gray ? mImgB.raw[tk] : Math.max(mImgB.raw[tk], mImgB.raw[tk + 1], mImgB.raw[tk + 2]);
 
         // Occlusion occurs if target pixel vanished to black OR photometric patch residual spiked (e.g. door closed over orange)
         const photoNorm = Math.sqrt(bestPhoto / (3 * 65025));
@@ -259,10 +275,10 @@
     return { vx: smoothVx, vy: smoothVy, occ, confidence: fConf };
   }
 
-  function computePairFlow(a, b, cutoff, maxShift) {
+  function computePairFlow(a, b, cutoff, maxShift, gray = state.grayMode) {
     const { w, h } = a;
-    const forward = solveDirection(a, b, cutoff, maxShift);
-    const backward = solveDirection(b, a, cutoff, maxShift);
+    const forward = solveDirection(a, b, cutoff, maxShift, gray);
+    const backward = solveDirection(b, a, cutoff, maxShift, gray);
     const occlusion = forward.occ;
     for (let i = 0; i < occlusion.length; i++) {
       if (!forward.confidence[i]) continue;
@@ -311,7 +327,167 @@
     return { w, h, raw, rgb };
   }
 
-  let flowCacheRevision, cachedFrames;
+  const streamScratch = document.createElement('canvas');
+  const velocityScale = 64;
+  const maxNativeFlowBytes = 384 * 1024 * 1024;
+  const maxSliceBytes = 128 * 1024 * 1024;
+
+  function canvasFlowBuffer(source, w, h) {
+    if (streamScratch.width !== w || streamScratch.height !== h) {
+      streamScratch.width = w;
+      streamScratch.height = h;
+    }
+    const context = streamScratch.getContext('2d', { willReadFrequently: true });
+    context.drawImage(source, 0, 0, w, h);
+    const raw = context.getImageData(0, 0, w, h).data;
+    return { w, h, raw, rgb: raw };
+  }
+
+  async function frameFlowBuffer(frame, w, h) {
+    const bitmap = await createImageBitmap(frame.image);
+    try {
+      return canvasFlowBuffer(bitmap, w, h);
+    } finally {
+      bitmap.close();
+    }
+  }
+
+  async function buildStreamMotionField(stream, size, onProgress) {
+    const resolution = cfg.flowRes;
+    const step = clamp(Math.round(cfg.flowFrameStep), 1, 8);
+    const scale = Math.min(1, resolution / Math.max(size.width, size.height));
+    const w = Math.max(1, Math.round(size.width * scale));
+    const h = Math.max(1, Math.round(size.height * scale));
+    const total = Math.ceil((stream.length - 1) / step);
+    if (total * w * h * 5 > maxNativeFlowBytes)
+      throw Error(
+        'The motion cache would exceed 384 MiB. Lower the motion field resolution or increase its frame step.',
+      );
+    const pairs = [];
+    if (!total) return { w, h, resolution, step, pairs };
+
+    const maxShift = clamp(Math.round(Math.hypot(w, h) * 0.055 * Math.sqrt(step)), 4, 30);
+    let previous = await frameFlowBuffer(stream[0], w, h);
+    for (let first = 0; first < stream.length - 1; first += step) {
+      if (state.stop) throw Error('Cancelled');
+      const end = Math.min(first + step, stream.length - 1);
+      const next = await frameFlowBuffer(stream[end], w, h);
+      if (state.stop) throw Error('Cancelled');
+      // Solve once on source color. The active cutoff, gray mode, and masks gate the sliced field.
+      const flow = computePairFlow(previous, next, 0, maxShift, false);
+      pairs.push({
+        t0: stream[first].at,
+        t1: stream[end].at,
+        vx: Int16Array.from(flow.vx, (v) => Math.round(v * velocityScale)),
+        vy: Int16Array.from(flow.vy, (v) => Math.round(v * velocityScale)),
+        occ: Uint8Array.from(flow.occ, (v) => Math.round(v * 255)),
+      });
+      previous = next;
+      onProgress?.(pairs.length, total, w, h);
+      await yieldUI();
+    }
+    if (state.stop) throw Error('Cancelled');
+    return { w, h, resolution, step, pairs };
+  }
+
+  function isForeground(raw, index) {
+    const k = index * 4;
+    return (
+      (state.grayMode
+        ? app.images.luma(raw[k], raw[k + 1], raw[k + 2])
+        : Math.max(raw[k], raw[k + 1], raw[k + 2])) > cfg.blackCutoff
+    );
+  }
+
+  function integrateNativeFlow(frameIdx, field) {
+    const { w, h, pairs } = field;
+    const start = state.frames[frameIdx],
+      end = state.frames[frameIdx + 1];
+    const tStart = start.nativeAt,
+      tEnd = end.nativeAt;
+    const result = {
+      w,
+      h,
+      vx: new Float32Array(w * h),
+      vy: new Float32Array(w * h),
+      occ: new Float32Array(w * h),
+    };
+    const overlaps = [];
+    for (const pair of pairs) {
+      if (pair.t0 >= tEnd) break;
+      if (pair.t1 <= tStart) continue;
+      const duration = pair.t1 - pair.t0;
+      overlaps.push({
+        pair,
+        from: Math.max(0, (tStart - pair.t0) / duration),
+        to: Math.min(1, (tEnd - pair.t0) / duration),
+      });
+    }
+    if (!overlaps.length) return result;
+
+    function maskedPixels(frame, index) {
+      const source = app.images.activeFrameImg(frame);
+      const masked = app.masks.compositeMaskedSource(source, index, w, h, true);
+      return canvasFlowBuffer(masked, w, h).raw;
+    }
+
+    const source = maskedPixels(start, frameIdx);
+    const target = maskedPixels(end, frameIdx + 1);
+    const indexAt = (x, y) => clamp(Math.round(y), 0, h - 1) * w + clamp(Math.round(x), 0, w - 1);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = y * w + x;
+        if (!isForeground(source, i)) continue;
+        let cx = x,
+          cy = y,
+          occlusion = 0;
+        for (const { pair, from, to } of overlaps) {
+          let index = indexAt(cx, cy);
+          // For a start inside a stepped pair, estimate its position at that pair's first frame.
+          if (from > 0) {
+            for (let attempt = 0; attempt < 2; attempt++)
+              index = indexAt(
+                cx - (pair.vx[index] * from) / velocityScale,
+                cy - (pair.vy[index] * from) / velocityScale,
+              );
+          }
+          const weight = to - from;
+          const occ = pair.occ[index] / 255;
+          occlusion = Math.max(occlusion, to === 1 ? occ : occ * weight);
+          if (occlusion > 0.75) break;
+          cx = clamp(cx + (pair.vx[index] * weight) / velocityScale, 0, w - 1);
+          cy = clamp(cy + (pair.vy[index] * weight) / velocityScale, 0, h - 1);
+        }
+        result.vx[i] = (cx - x) / Math.max(1, w - 1);
+        result.vy[i] = (cy - y) / Math.max(1, h - 1);
+        result.occ[i] = isForeground(target, indexAt(cx, cy)) ? occlusion : 1;
+      }
+    }
+    return result;
+  }
+
+  let flowCacheRevision, cachedFrames, cachedNativeFlow;
+  let sliceBytes = 0;
+  const slicedFields = new Map();
+
+  function clearSliceCache() {
+    slicedFields.clear();
+    sliceBytes = 0;
+    cachedFrames = cachedNativeFlow = renderedFlow = null;
+  }
+
+  function cacheSlice(index, field) {
+    const bytes = field.vx.byteLength + field.vy.byteLength + field.occ.byteLength;
+    while (sliceBytes + bytes > maxSliceBytes && slicedFields.size) {
+      const oldest = slicedFields.keys().next().value;
+      const removed = slicedFields.get(oldest);
+      sliceBytes -= removed.vx.byteLength + removed.vy.byteLength + removed.occ.byteLength;
+      slicedFields.delete(oldest);
+    }
+    slicedFields.set(index, field);
+    sliceBytes += bytes;
+    return field;
+  }
 
   function ensureFrameFlow(frameIdx) {
     const nf = state.frames.length;
@@ -319,37 +495,52 @@
     const revKey = [
       state.editRevision,
       state.grayMode,
-      cfg.sourceBlur,
-      cfg.saturation,
-      cfg.contrast,
+      cfg.flowRes,
       cfg.blackCutoff,
-      cfg.maxTravel,
-      state.refW,
+      ...(state.nativeFlow ? [] : [cfg.sourceBlur, cfg.saturation, cfg.contrast, cfg.maxTravel, state.refW]),
     ].join(':');
-    if (cachedFrames !== state.frames || flowCacheRevision !== revKey) {
+    if (
+      cachedFrames !== state.frames ||
+      cachedNativeFlow !== state.nativeFlow ||
+      flowCacheRevision !== revKey
+    ) {
+      clearSliceCache();
       cachedFrames = state.frames;
+      cachedNativeFlow = state.nativeFlow;
       flowCacheRevision = revKey;
-      for (const f of state.frames) f.flowField = null;
+    }
+    const cached = slicedFields.get(frameIdx);
+    if (cached) {
+      slicedFields.delete(frameIdx);
+      slicedFields.set(frameIdx, cached);
+      return cached;
     }
     const frame = state.frames[frameIdx];
-    if (frame.flowField) return frame.flowField;
+    if (
+      state.nativeFlow &&
+      Number.isFinite(frame.nativeAt) &&
+      Number.isFinite(state.frames[frameIdx + 1].nativeAt)
+    ) {
+      return cacheSlice(frameIdx, integrateNativeFlow(frameIdx, state.nativeFlow));
+    }
 
     const chain = [];
     const sImg = app.images.activeFrameImg(frame);
     if (!sImg) return null;
-    chain.push(app.motion.getMotionImg(sImg, frameIdx, true));
+    const resolution = cfg.flowRes || 320;
+    chain.push(app.motion.getMotionImg(sImg, frameIdx, true, resolution));
     const samples = state.frames[frameIdx + 1].motionSamples || [];
     const step = Math.max(1, Math.ceil(samples.length / 3));
     for (let s = 0; s < samples.length; s += step) {
       const smp = samples[s],
         im = (state.grayMode ? smp.imgGray : smp.imgColor) || smp.img;
-      if (im) chain.push(app.motion.getMotionImg(im, frameIdx + 1, false));
+      if (im) chain.push(app.motion.getMotionImg(im, frameIdx + 1, false, resolution));
     }
     const eImg = app.images.activeFrameImg(state.frames[frameIdx + 1]);
     if (!eImg) return null;
-    chain.push(app.motion.getMotionImg(eImg, frameIdx + 1, true));
+    chain.push(app.motion.getMotionImg(eImg, frameIdx + 1, true, resolution));
 
-    const scale = Math.min(1, 112 / Math.max(chain[0].w, chain[0].h));
+    const scale = Math.min(1, resolution / Math.max(chain[0].w, chain[0].h));
     const w = Math.max(1, Math.round(chain[0].w * scale)),
       h = Math.max(1, Math.round(chain[0].h * scale)),
       np = w * h,
@@ -392,13 +583,17 @@
       }
     }
 
-    frame.flowField = { w, h, vx: totalVx, vy: totalVy, occ: totalOcc };
-    return frame.flowField;
+    return cacheSlice(frameIdx, { w, h, vx: totalVx, vy: totalVy, occ: totalOcc });
   }
 
   async function computeAllFrameFlows() {
     const nf = state.frames.length;
-    if (nf < 2) return;
+    if (nf < 2 || state.nativeFlow) return;
+    const length = Math.min(cfg.flowRes || 320, Math.max(state.sourceW, state.sourceH));
+    const estimatedBytes =
+      ((nf - 1) * length * length * 12 * Math.min(state.sourceW, state.sourceH)) /
+      Math.max(state.sourceW, state.sourceH);
+    if (estimatedBytes > maxSliceBytes) return;
     for (let i = 0; i < nf - 1 && !state.stop; i++) {
       ensureFrameFlow(i);
       await yieldUI();
@@ -496,40 +691,59 @@
     }
     ctx.putImageData(im, 0, 0);
 
-    // Draw crisp vector arrows on a coarse grid
-    ctx.save();
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.88)';
-    ctx.lineWidth = 1;
-    const step = Math.max(8, Math.round(Math.min(w, h) / 16));
-    for (let y = step >> 1; y < h; y += step) {
-      for (let x = step >> 1; x < w; x += step) {
-        const i = y * w + x;
-        if (occ[i] > 0.6) continue;
-        const dxPx = vx[i] * (w - 1),
-          dyPx = vy[i] * (h - 1),
-          len = Math.hypot(dxPx, dyPx);
-        if (len < 0.75) continue;
-        const ex = x + dxPx * 1.25,
-          ey = y + dyPx * 1.25,
-          ang = Math.atan2(dyPx, dxPx);
-        ctx.beginPath();
-        ctx.moveTo(x, y);
-        ctx.lineTo(ex, ey);
-        ctx.lineTo(ex - 2.8 * Math.cos(ang - 0.55), ey - 2.8 * Math.sin(ang - 0.55));
-        ctx.moveTo(ex, ey);
-        ctx.lineTo(ex - 2.8 * Math.cos(ang + 0.55), ey - 2.8 * Math.sin(ang + 0.55));
-        ctx.stroke();
-      }
-    }
-    ctx.restore();
     return flowScratch;
   }
 
+  function drawMotionOverlay(context, width, height, frameIdx = state.selected) {
+    const color = renderMotionOverlay(frameIdx);
+    if (!color) return;
+    const { w, h, vx, vy, occ } = ensureFrameFlow(frameIdx);
+    const step = cfg.flowArrowStep;
+    const head = Math.max(3.5, step * 0.24);
+    context.save();
+    context.imageSmoothingEnabled = true;
+    context.imageSmoothingQuality = 'high';
+    context.globalAlpha = 0.78;
+    context.drawImage(color, 0, 0, width, height);
+    context.globalAlpha = 1;
+    context.strokeStyle = 'rgba(255, 255, 255, 0.94)';
+    context.lineWidth = Math.max(1.2, width / 600);
+    context.lineCap = 'round';
+    context.lineJoin = 'round';
+    context.beginPath();
+    for (let y = step / 2; y < height; y += step) {
+      for (let x = step / 2; x < width; x += step) {
+        const ix = Math.round((x / width) * (w - 1)),
+          iy = Math.round((y / height) * (h - 1));
+        const i = iy * w + ix;
+        if (occ[i] > 0.6) continue;
+        const dx = vx[i] * width,
+          dy = vy[i] * height;
+        const length = Math.hypot(dx, dy);
+        if (length < 1.2) continue;
+        const scale = Math.min(1.15, (step * 1.65) / length);
+        const ex = x + dx * scale,
+          ey = y + dy * scale;
+        const angle = Math.atan2(dy, dx);
+        context.moveTo(x, y);
+        context.lineTo(ex, ey);
+        context.lineTo(ex - head * Math.cos(angle - 0.52), ey - head * Math.sin(angle - 0.52));
+        context.moveTo(ex, ey);
+        context.lineTo(ex - head * Math.cos(angle + 0.52), ey - head * Math.sin(angle + 0.52));
+      }
+    }
+    context.stroke();
+    context.restore();
+  }
+
   app.motionField = {
+    buildStreamMotionField,
+    clearSliceCache,
     ensureFrameFlow,
     computeAllFrameFlows,
     sampleFlow,
     traceTrajectory,
     renderMotionOverlay,
+    drawMotionOverlay,
   };
 })(SwarmBaker);

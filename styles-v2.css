@@ -568,6 +568,56 @@
   pointer-events: none;
 }
 
+.video-loader-card {
+  width: min(460px, calc(100% - 32px));
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+}
+
+.video-loader-card::backdrop {
+  background: rgba(9, 12, 17, 0.78);
+}
+
+.video-loader-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.video-loader-head h2 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.video-loader-steps {
+  display: grid;
+  gap: 8px;
+  padding-left: 25px;
+  color: var(--muted);
+}
+
+.video-loader-steps li[aria-current='step'] {
+  color: #fff;
+  font-weight: 600;
+}
+
+.video-loader-steps .is-done {
+  color: var(--accent);
+}
+
+#loaderProgress {
+  width: 100%;
+  accent-color: var(--accent);
+}
+
+#loaderDetail {
+  margin-bottom: 0;
+}
+
 @media (max-width: 900px) {
   .editor-workspace {
     height: auto;
