@@ -74,6 +74,9 @@ const SwarmBaker = (() => {
     contaminationThreshold: 0.32,
     makeHoles: true,
     holeTolerance: 0.35,
+    fov: 50,
+    depthSpread: 2.2,
+    showFrustum: true,
   };
 
   const cfg = { ...defaults },
@@ -148,6 +151,7 @@ const SwarmBaker = (() => {
 
     // Renderer and prepared source
     backend: undefined,
+    cam: { x: 0, y: 0, z: 0, yaw: 0, pitch: 0 },
     records: new Uint32Array(cfg.count * 4),
     source: null,
     sourceW: 640,

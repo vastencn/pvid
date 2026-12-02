@@ -74,6 +74,8 @@
     }
     for (const [k, el] of Object.entries(stageInputs)) el.checked = !!cfg[k];
     for (const key of Object.keys(modalInputs)) syncModalInput(key);
+    const depth = $('depthSpreadVal');
+    if (depth) depth.textContent = cfg.depthSpread.toFixed(2);
   }
 
   function syncModalInput(key) {
@@ -543,6 +545,29 @@
         row.append(cb, txt);
         stageBox.append(row);
       }
+    }
+    const depth = $('depthSpreadSlider');
+    if (depth) {
+      const fov = $('camFovInput');
+      const frustum = $('showFrustumToggle');
+      Object.assign(inputs, { depthSpread: depth, fov, showFrustum: frustum });
+      depth.oninput = () => {
+        cfg.depthSpread = depth.valueAsNumber;
+        $('depthSpreadVal').textContent = cfg.depthSpread.toFixed(2);
+        state.dirty = true;
+      };
+      fov.onchange = () => {
+        const value = fov.valueAsNumber;
+        cfg.fov = Number.isFinite(value)
+          ? clamp(Math.round(value), Number(fov.min), Number(fov.max))
+          : defaults.fov;
+        fov.value = cfg.fov;
+        state.dirty = true;
+      };
+      frustum.onchange = () => {
+        cfg.showFrustum = frustum.checked;
+        state.dirty = true;
+      };
     }
     syncInputs();
     $('matchBudgetBtn').onclick = () => {

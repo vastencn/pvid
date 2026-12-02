@@ -214,7 +214,7 @@
       requireProject(typeof value === typeof fallback, 'invalid setting ' + key);
       if (typeof value === 'number') {
         requireProject(Number.isFinite(value), 'invalid setting ' + key);
-        if (control?.type === 'number')
+        if (control?.type === 'number' || control?.type === 'range')
           requireProject(
             value >= Number(control.min) - 1e-5 && value <= Number(control.max) + 1e-5,
             'out-of-range setting ' + key,

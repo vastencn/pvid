@@ -164,8 +164,102 @@
   pointer-events: none;
 }
 
+.cam-home-btn {
+  margin-left: auto;
+  margin-right: 6px;
+  padding: 2px 8px;
+  font-size: 11px;
+  line-height: 1.3;
+  border: 1px solid var(--playhead);
+  border-radius: 4px;
+  background: #282218;
+  color: var(--playhead);
+  cursor: pointer;
+}
+
+.cam-home-btn.is-home {
+  border-color: var(--border);
+  background: #171b23;
+  color: var(--muted);
+}
+
+#particleScreen {
+  cursor: grab;
+}
+
+#particleScreen:active {
+  cursor: grabbing;
+}
+
+#particleScreen #view {
+  touch-action: none;
+}
+
+#particleScreen #view:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
+#particleScreen.is-pointer-locked {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.frustumbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 7px 0 0;
+  padding: 5px 9px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: #151922;
+  font-size: 11px;
+  color: var(--text);
+}
+
+.frustum-hint {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.frustum-controls-right {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.frustum-controls-right label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+}
+
+#depthSpreadSlider {
+  width: 116px;
+  padding: 0;
+  accent-color: var(--accent);
+}
+
+#depthSpreadVal {
+  min-width: 30px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+}
+
+#camFovInput {
+  width: 48px;
+  padding: 2px 4px;
+}
+
 .editor-viewer .paintbar {
-  margin: 9px 0 0;
+  margin: 6px 0 0;
 }
 
 .editor-viewer .maskbar {

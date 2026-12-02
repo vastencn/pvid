@@ -9,6 +9,7 @@
     <link rel="stylesheet" href="styles-v2.css" />
     <script defer src="js/app-state.js"></script>
     <script defer src="js/controls.js"></script>
+    <script defer src="js/camera.js"></script>
     <script defer src="js/renderer.js"></script>
     <script defer src="js/masks.js"></script>
     <script defer src="js/priority-system.js"></script>
@@ -133,13 +134,49 @@
           </section>
           <section class="editor-monitor" aria-label="Particle preview">
             <div class="previewhead">
-              <b id="reconTitle">Particle video</b><small id="renderDim">—</small>
+              <b id="reconTitle">Particle video</b>
+              <button
+                type="button"
+                id="camHomeBtn"
+                class="cam-home-btn is-home"
+                title="Reset 3D camera to pure frustum apex view (H)"
+              >
+                ⌂ Home
+              </button>
+              <small id="renderDim">—</small>
             </div>
-            <div class="screen editor-screen">
-              <canvas id="view" width="640" height="360"></canvas>
+            <div
+              class="screen editor-screen"
+              id="particleScreen"
+              title="Click to lock mouse · Drag to look · WASD to fly"
+            >
+              <canvas
+                id="view"
+                width="640"
+                height="360"
+                tabindex="0"
+                aria-label="Particle preview camera"
+              ></canvas>
               <canvas class="overlay" id="overlay"></canvas>
             </div>
           </section>
+        </div>
+        <div class="frustumbar" id="frustumBar" aria-label="3D frustum depth controls">
+          <small class="frustum-hint">3D View: WASD fly · Click lock / Drag look · Esc unlock</small>
+          <div class="frustum-controls-right">
+            <label title="Amplify 3D depth separation along camera frustum (sizes auto-compensate)">
+              Depth
+              <input id="depthSpreadSlider" type="range" min="0" max="10" step="0.05" value="2.2" />
+              <output id="depthSpreadVal">2.20</output>
+            </label>
+            <label title="Perspective camera vertical field of view (degrees)">
+              FOV
+              <input id="camFovInput" type="number" min="20" max="110" step="1" value="50" />°
+            </label>
+            <label title="Show 3D camera frustum wireframe when exploring off-axis">
+              <input id="showFrustumToggle" type="checkbox" checked /> Frustum
+            </label>
+          </div>
         </div>
         <div class="paintbar">
           <button type="button" id="toolBrush" class="toolbtn active" title="Paint black to mask out details">

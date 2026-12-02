@@ -12,6 +12,7 @@
   const VERT = `precision highp float; precision highp int;
 uniform sampler2D uA; uniform sampler2D uB; uniform int uCount; uniform int uInner; uniform int uOuter; uniform uint uSeed;
 uniform vec2 uDims; uniform vec2 uPointRange; uniform float uMaxRadius,uCore,uInnerSize,uOuterSize,uInnerRad,uOuterRad,uSpread,uTime,uMix,uSpeed,uAmp,uPulse,uTurns; uniform int uMode,uArms;
+uniform mat4 uView,uProj; uniform int uOffAxis; uniform float uBaseDist,uDepthSpread,uTanHalfFov,uNear;
 out vec3 vColor;
 uint hash(uint x){x^=x>>16u;x*=0x7feb352du;x^=x>>15u;x*=0x846ca68bu;x^=x>>16u;return x;}
 float rand(uint x){return float(hash(x)&0x00ffffffu)/16777216.0;}
@@ -28,7 +29,23 @@ uint bs=hash(uint(b)^uSeed);uint ps=hash(bs^uint(p)*0x9e3779b9u);float phase=ran
 if(!core){bool inner=p<=uInner;int j=inner?p-1:p-uInner-1;int n=inner?uInner:uOuter;fr=(float(j)+.5)/max(float(n),1.);r=inner?sqrt(fr)*uInnerRad:sqrt(mix(uInnerRad*uInnerRad,uOuterRad*uOuterRad,fr));theta=float(j)*2.39996323+phase+(rand(ps+11u)-.5)*.34;sizeRatio=inner?uInnerSize:uOuterSize;sizeRatio*=.8+.4*rand(ps+29u);}
 vec2 off=vec2(0.);if(!core){if(uMode==1){float arm=float((p-1)%max(uArms,1));theta=phase+arm*6.2831853/float(max(uArms,1))+r*uTurns*6.2831853+t*(.6+.55/(.35+r))+(rand(ps+7u)-.5)*.45;r*=1.+uAmp*.4*sin(t*.9+ph);}else if(uMode==2){r*=1.+uPulse*sin(t*2.+phase);theta+=uAmp*.4*sin(t+ph);}else if(uMode==3){theta+=uAmp*(1.7*sin(t*(.5+rand(ps+17u))+ph)+.7*sin(t*2.1-ph));r*=1.+uAmp*.65*sin(t*1.4+ph);}else{theta+=uAmp*.7*sin(t*1.4+ph);r*=1.+uAmp*.5*sin(t*.91+ph);}off=vec2(cos(theta),sin(theta))*r*uSpread;}else if(uMode==2){sizeRatio*=1.+uPulse*.28*sin(t*2.+phase);}
 float shortSide=min(uDims.x,uDims.y);float radiusPx=radius*uMaxRadius*shortSide;vec2 d=off*radiusPx;vec2 center=vec2(centerNorm.x,1.-centerNorm.y)*uDims;vec2 xy=(center+d)/uDims*2.-1.;float diameter=2.*radiusPx*sizeRatio;if(diameter<.35){gl_Position=vec4(2.,2.,2.,1.);gl_PointSize=1.;return;}
-float priority=(float(id)+.5)/float(max(uCount*(1+uInner+uOuter),1));gl_Position=vec4(xy,.9-1.8*priority,1.);gl_PointSize=clamp(diameter,uPointRange.x,uPointRange.y);}
+float priority=(float(id)+.5)/float(max(uCount*(1+uInner+uOuter),1));
+// Use the original rasterization and depth ordering at Home and when scoring the fit.
+if(uOffAxis==0){
+  gl_Position=vec4(xy,.9-1.8*priority,1.);
+  gl_PointSize=clamp(diameter,uPointRange.x,uPointRange.y);
+  return;
+}
+float zRef=uBaseDist+(1.-priority)*uDepthSpread;
+vec2 plane=zRef*uTanHalfFov*vec2(uDims.x/uDims.y,1.);
+vec4 viewPos=uView*vec4(xy*plane,-zRef,1.);
+if(viewPos.z>=-uNear){gl_Position=vec4(2.,2.,2.,1.);gl_PointSize=1.;return;}
+float scaledDiameter=diameter*zRef/-viewPos.z;
+if(scaledDiameter<.35){gl_Position=vec4(2.,2.,2.,1.);gl_PointSize=1.;return;}
+gl_Position=uProj*viewPos;
+// Keep priority stable for coincident points on the zero-depth plane.
+if(uDepthSpread==0.)gl_Position.z+=.0001*(1.-priority)*gl_Position.w;
+gl_PointSize=clamp(scaledDiameter,uPointRange.x,uPointRange.y);}
 `;
 
   const POINT_FRAG = `precision highp float; uniform int uShape,uGray; in vec3 vColor; out vec4 fragColor; void main(){if(uShape==1){vec2 p=gl_PointCoord-.5;if(dot(p,p)>.25)discard;}fragColor=vec4(uGray==1?vec3(dot(vColor,vec3(.2126,.7152,.0722))):vColor,1.);}`;
@@ -46,8 +63,16 @@ float priority=(float(id)+.5)/float(max(uCount*(1+uInner+uOuter),1));gl_Position
     return { w, h, bw: state.importedDims ? state.importedDims.bw : bw, bh };
   }
 
-  function pointUniforms(t, d, range, count, cfg = state.cfg, gray = state.grayMode) {
+  function pointUniforms(t, d, range, count, cfg = state.cfg, gray = state.grayMode, direct = false) {
+    const camera = app.camera.matrices(d.w, d.h, direct);
     return {
+      uOffAxis: Number(camera.enabled),
+      uView: camera.view,
+      uProj: camera.projection,
+      uBaseDist: app.camera.baseDistance,
+      uDepthSpread: camera.depth,
+      uTanHalfFov: camera.tanHalfFov,
+      uNear: app.camera.near,
       uCount: count,
       uInner: cfg.inner,
       uOuter: cfg.outer,
@@ -236,13 +261,14 @@ float priority=(float(id)+.5)/float(max(uCount*(1+uInner+uOuter),1));gl_Position
       gl.uniform1i(this.loc(p, 'uA'), 0);
       gl.uniform1i(this.loc(p, 'uB'), 1);
       const settings = asset?.config ?? cfg;
-      const u = pointUniforms(t, d, this.range, records.length / 4, settings, asset?.gray);
+      const u = pointUniforms(t, d, this.range, records.length / 4, settings, asset?.gray, direct);
       u.uMix = this.mix;
       for (const [k, v] of Object.entries(u)) {
         const l = this.loc(p, k);
-        if (Array.isArray(v)) gl.uniform2fv(l, v);
+        if (v instanceof Float32Array) gl.uniformMatrix4fv(l, false, v);
+        else if (Array.isArray(v)) gl.uniform2fv(l, v);
         else if (k === 'uSeed') gl.uniform1ui(l, v);
-        else if (['uCount', 'uInner', 'uOuter', 'uMode', 'uArms', 'uShape', 'uGray'].includes(k))
+        else if (['uCount', 'uInner', 'uOuter', 'uMode', 'uArms', 'uShape', 'uGray', 'uOffAxis'].includes(k))
           gl.uniform1i(l, v);
         else gl.uniform1f(l, v);
       }
@@ -282,7 +308,7 @@ float priority=(float(id)+.5)/float(max(uCount*(1+uInner+uOuter),1));gl_Position
       this.ps = new T.Scene();
       this.pu = { uA: { value: null }, uB: { value: null } };
       for (const [k, v] of Object.entries(pointUniforms(0, { w: 1, h: 1 }, this.range, 1)))
-        this.pu[k] = { value: v };
+        this.pu[k] = { value: v instanceof Float32Array ? new T.Matrix4().fromArray(v) : v };
       this.pm = new T.RawShaderMaterial({
         glslVersion: T.GLSL3,
         vertexShader: VERT,
@@ -363,9 +389,11 @@ float priority=(float(id)+.5)/float(max(uCount*(1+uInner+uOuter),1));gl_Position
         this.total = total;
       }
       for (const [k, v] of Object.entries(
-        pointUniforms(t, d, this.range, records.length / 4, settings, asset?.gray),
-      ))
-        this.pu[k].value = v;
+        pointUniforms(t, d, this.range, records.length / 4, settings, asset?.gray, direct),
+      )) {
+        if (v instanceof Float32Array) this.pu[k].value.fromArray(v);
+        else this.pu[k].value = v;
+      }
       this.pu.uMix.value = this.mix;
       this.pu.uA.value = this.slots[this.a].tex;
       this.pu.uB.value = this.slots[this.b].tex;
@@ -449,31 +477,11 @@ float priority=(float(id)+.5)/float(max(uCount*(1+uInner+uOuter),1));gl_Position
   }
 
   function drawCenters() {
-    const c = $('overlay');
-    c.style.display = state.showCenters ? 'block' : 'none';
-    if (!state.showCenters) return;
-    const w = $('view').width,
-      h = $('view').height;
-    if (c.width !== w || c.height !== h) {
-      c.width = w;
-      c.height = h;
-    }
-    const ctx = c.getContext('2d');
-    ctx.clearRect(0, 0, w, h);
-    ctx.strokeStyle = '#fff9';
-    const data =
-      state.previewPair && !state.baking ? app.stagger.playbackRecords(state.previewPair) : state.records;
-    for (let i = 0; i < data.length; i += 4) {
-      if (!data[i + 2]) continue;
-      const x = (data[i] / 65535) * w,
-        y = (data[i + 1] / 65535) * h;
-      ctx.beginPath();
-      ctx.moveTo(x - 3, y);
-      ctx.lineTo(x + 3, y);
-      ctx.moveTo(x, y - 3);
-      ctx.lineTo(x, y + 3);
-      ctx.stroke();
-    }
+    const view = $('view');
+    const pair = !state.baking && state.previewPair;
+    const records = state.showCenters ? (pair ? app.stagger.playbackRecords(pair) : state.records) : null;
+    const settings = (pair && state.playbackAsset?.config) || cfg;
+    app.camera.drawOverlay($('overlay'), view.width, view.height, records, settings);
   }
 
   function tick(now) {
@@ -484,6 +492,7 @@ float priority=(float(id)+.5)/float(max(uCount*(1+uInner+uOuter),1));gl_Position
     }
     const delta = state.lastClock ? Math.max(0, (now - state.lastClock) / 1000) : 0;
     state.lastClock = now;
+    app.camera.step(Math.min(0.1, delta));
     if (state.playing && !(state.playbackAsset && state.clipPlaying)) state.time += Math.min(0.1, delta);
     if (state.clipPlaying) {
       state.clipPosition += delta;

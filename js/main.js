@@ -12,6 +12,7 @@
   app.controls.initializeControls();
   app.masks.bindMaskControls();
   app.crop.bindControls();
+  app.camera.bindControls();
   app.project?.bindControls();
 
   $('openImage').onclick = () => $('imageFile').click();
@@ -249,6 +250,7 @@
         playbackRecords: app.stagger.playbackRecords,
         priority: app.priority,
         motionField: app.motionField,
+        resetCamera: app.camera.reset,
         spatiotemporal: app.spatiotemporal,
         runContaminationPasses: app.contamination.runContaminationPasses,
         holes: app.holes,
