@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SWM4+ — Swarm Memory Baker (Timeline Masks + Spatiotemporal Multi-Pass)</title>
+<style>
+:root{color-scheme:dark;--bg:#10161a;--panel:#192126;--border:#344249;--text:#e4e9e7;--muted:#9aabae;--accent:#8ed0bc}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,sans-serif}header{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:18px 24px;border-bottom:1px solid var(--border)}h1{font-size:23px;margin:0;letter-spacing:-.04em}h1 span{color:var(--accent)}.sub,.muted,small{color:var(--muted)}.tag{font-size:11px;letter-spacing:.09em;color:var(--accent);border:1px solid #42685c;border-radius:5px;padding:5px 8px}main{display:grid;grid-template-columns:340px minmax(0,1fr);gap:16px;padding:16px;max-width:1800px;margin:auto}aside{display:flex;flex-direction:column;gap:10px}section,details{background:var(--panel);border:1px solid var(--border);border-radius:9px;padding:12px}summary{font-weight:650;cursor:pointer;margin:-2px 0 8px}details:not([open]) summary{margin:0}.control{display:grid;grid-template-columns:1fr 104px;align-items:center;gap:8px;margin:7px 0}.control label{font-size:12px;color:#d1dbdb}.control input,.control select{width:100%;min-width:0}input,select,button{background:#10191d;color:var(--text);border:1px solid #405159;border-radius:5px;padding:6px 8px;font:inherit}input[type=color]{height:31px;padding:2px}input[type=checkbox]{width:auto;justify-self:end;accent-color:var(--accent)}button{cursor:pointer;white-space:nowrap}button:hover{border-color:var(--accent)}button:disabled{opacity:.4;cursor:not-allowed}.primary{background:var(--accent);color:#112822;font-weight:700;border-color:var(--accent)}.danger{border-color:#8a4b4b;color:#f3a5a5}.subtlebtn{font-size:11px;padding:5px 8px;border-color:#42685c;color:var(--accent);background:#122024;width:100%;margin-top:6px}.modepill{display:inline-flex;align-items:center;gap:6px;padding:5px 9px;border:1px solid #42685c;border-radius:5px;background:#122024;color:var(--accent);font-weight:600;cursor:pointer}.staggerbox{background:#121a1e;border:1px solid var(--border);border-radius:6px;padding:8px;margin-top:8px;font-size:11px;color:#bed3ce;line-height:1.45}.buttons{display:flex;gap:7px;flex-wrap:wrap}.buttons button{flex:1}.maincol{display:flex;flex-direction:column;gap:12px;min-width:0}.previewgrid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.preview{min-width:0;padding:10px}.previewhead{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 8px}.previewhead b{font-size:13px}.previewhead small{font-size:11px}.screen{background:#0b1013;display:flex;align-items:center;justify-content:center;overflow:hidden;border-radius:5px;min-height:140px;position:relative;user-select:none}.screen.maskview{background:#1a2226;box-shadow:inset 0 0 0 2px #ffffffaa}.screen canvas{display:block;width:100%;height:auto;object-fit:contain;image-rendering:auto;touch-action:none}.screen canvas.paintable{cursor:crosshair}.screen canvas.pixel{image-rendering:pixelated}.metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.metric{background:#121a1e;border:1px solid var(--border);border-radius:6px;padding:10px}.metric small{display:block;font-size:11px}.metric strong{display:block;font-size:21px;font-variant-numeric:tabular-nums;letter-spacing:-.05em}.statusline{display:flex;justify-content:space-between;gap:10px;align-items:center}progress{width:100%;height:8px;accent-color:var(--accent);margin:8px 0}#status{white-space:pre-wrap;color:#bed3ce;font-size:12px;min-height:18px}.warning{color:#f2bd83;font-size:11px;min-height:16px}#log{max-height:110px;overflow:auto;font:11px/1.5 ui-monospace,monospace;color:var(--muted);white-space:pre-wrap}#drop{border:1px dashed #51646a;border-radius:6px;text-align:center;padding:10px;color:var(--muted);margin-bottom:8px}#drop.drag{border-color:var(--accent);color:var(--accent)}.range{display:flex;align-items:center;gap:7px}.range input{padding:0;accent-color:var(--accent);flex:1}.range span{width:40px;text-align:right;font-size:11px;color:var(--muted)}.tiny{font-size:11px;line-height:1.5;margin:7px 0 0}.overlay{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;display:none}.preview .screen .overlay{object-fit:contain}.footer{padding:12px 24px;color:var(--muted);font-size:11px}
+
+/* Smaller, spaced timeline cards with white mask backing visualization */
+.framegrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(80px,1fr));gap:10px;max-height:290px;overflow:auto;margin-bottom:8px;padding:8px;background:#0d1317;border:1px solid #263339;border-radius:7px}.framegrid:empty{display:none}
+.framecard{position:relative;display:flex;flex-direction:column;gap:3px;padding:5px;text-align:left;min-width:0;border-radius:6px;background:#141d22;border:1px solid #334249;transition:transform .08s,box-shadow .12s,background .12s}
+.framecard canvas{width:100%;height:auto;display:block;background:#000;border-radius:3px;border:1px solid #222d33}
+.framecard small{white-space:normal;font-size:9.5px;line-height:1.25;color:#b9c8ca}
+.framecard.active{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent)}
+/* White background highlight showing a frame is covered by active mask(s) */
+.framecard.masked-any{background:rgba(255,255,255,0.16);border-color:rgba(255,255,255,0.48)}
+.framecard.masked-focus{background:#f2f6f7;border-color:#ffffff;box-shadow:0 0 0 3px rgba(255,255,255,0.92),0 3px 10px rgba(0,0,0,0.5)}
+.framecard.masked-focus small{color:#10191d;font-weight:700}
+.framecard.active.masked-focus{box-shadow:0 0 0 2px #10161a,0 0 0 4px var(--accent)}
+.framecard.maskcard{background:#e9eff0;color:#111a1e;border:2px solid #ffffff}
+.framecard.maskcard small{color:#182429;font-weight:700}
+.framecard.maskcard canvas{background:#fff;border-color:#93a5ab}
+.framecard.maskcard.active{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent)}
+.maskbars{display:flex;flex-direction:column;gap:2px;margin-top:1px}
+.maskbar{height:3px;border-radius:2px;background:#8ed0bc;opacity:.75}
+.maskbar.focus{background:#10191d;height:4px;opacity:1}
+.framecard:not(.masked-focus) .maskbar.focus{background:#ffffff}
+.paintbadge{position:absolute;top:3px;right:3px;width:7px;height:7px;border-radius:50%;background:#f2bd83;box-shadow:0 0 0 1px #000}
+
+/* Paint & Mask Toolbar */
+.paintbar{display:flex;flex-direction:column;gap:7px;background:#121a1e;border:1px solid var(--border);border-radius:7px;padding:8px 10px;margin-bottom:8px;font-size:11.5px}
+.paintrow{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.toolbtn{padding:4px 9px;font-size:11.5px;border-radius:5px;background:#10181c}
+.toolbtn.active{background:var(--accent);color:#102620;border-color:var(--accent);font-weight:700}
+.maskspanbar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding-top:5px;border-top:1px solid #26343b}
+.maskspanbar input[type=number]{width:58px;padding:3px 6px;font-size:11.5px}
+
+.clipbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.clipbar input[type=number]{width:85px}.clipbar input[type=range]{flex:1;min-width:80px}.clipbar[hidden]{display:none}
+@media(max-width:950px){main{grid-template-columns:290px minmax(0,1fr)}.previewgrid{grid-template-columns:1fr}.metrics{grid-template-columns:1fr 1fr}}@media(max-width:650px){header{padding:12px}main{display:flex;flex-direction:column;padding:8px}.maincol{order:-1}.previewgrid{grid-template-columns:1fr 1fr;gap:6px}.preview{padding:6px}.screen{min-height:80px}.metric strong{font-size:17px}.control{grid-template-columns:1fr 130px}}
+</style></head><body>
+<header><div><h1><span>SWM4+</span> / Memory baker</h1><div class="sub">Timeline Masks & Knockout Brush · 3-Pass Spatiotemporal Tiered Baker</div></div><span class="tag" id="backend">INITIALIZING</span></header>
+<main><aside id="controls">
+<section><div id="drop">Drop an image or video here</div><div class="buttons"><button id="openImage">Load image</button><button id="openVideo">Load video</button><button id="sample">Sample</button></div><input id="imageFile" type="file" accept="image/*" hidden><input id="videoFile" type="file" accept="video/*,.mp4,.webm,.mov,.m4v" hidden><div class="control"><label for="interval">Snapshot interval (seconds)</label><input id="interval" type="number" min="0.05" max="3600" step="0.05" value="1"></div><div class="buttons"><button id="extract" disabled>Re-extract frames</button><button id="extractGray" disabled>Extract grayscale</button></div><p class="tiny muted" id="clipInfo">Extracts & caches color + grayscale frames; preserves masks on rebake.</p><div class="buttons" style="margin-top:7px"><button id="import">Import SWM</button><button id="export">Export color</button><button id="exportGray">Export grayscale</button></div><input id="swmFile" type="file" accept=".swm,application/octet-stream" hidden></section>
+<details open><summary>01 / Blob fitting & tiered stagger</summary><div id="fitControls"></div>
+<div class="staggerbox"><div id="staggerInfo">—</div><button type="button" class="subtlebtn" id="matchBudgetBtn">Match 3-step byte budget</button></div>
+<div class="buttons" style="margin-top:10px"><button class="primary" id="bake">Bake image</button><button id="refine">Refine</button><button id="stop" disabled>Stop</button></div><p class="tiny muted"><b>3-Pass Spatiotemporal Bake:</b> Pass 1 locks persistent static background into slow <b>Max</b>-stagger blobs; Pass 2 tracks morphing/growing bodies in mid-stagger slots; Pass 3 assigns fast <b>Min</b>-stagger crisp detail blobs onto moving edges & residuals. Masks and painted frame knockouts persist across rebakes.</p></details>
+<details open><summary>02 / Swarm construction</summary><div id="swarmControls"></div></details>
+<details open><summary>03 / Motion</summary><div id="motionControls"></div></details>
+<details open><summary>04 / Raw rendering & fitting</summary><div id="renderControls"></div></details>
+<details><summary>05 / Source preparation</summary><div id="sourceControls"></div><p class="tiny muted">Black is empty background. Anything painted black on a Mask or Frame layer is cleanly excluded from blob placement and motion tracking.</p></details>
+<details open><summary>06 / Optimization tuning</summary><div id="optControls"></div><p class="tiny muted"><b>Multi-pass tiering:</b> Static Persistence allocates slow slots to multi-frame unchanging areas, Morph Body tracks translating/scaling shapes, and Fast Detail focuses rapid updates strictly where pixels evolve.</p></details>
+</aside><div class="maincol">
+<div class="previewgrid"><section class="preview"><div class="previewhead"><b id="sourceTitle">Source / prepared (Color)</b><small id="sourceDim">—</small></div>
+<div id="frameGrid" class="framegrid"></div>
+<div class="paintbar" id="paintBar">
+ <div class="paintrow">
+  <b id="editTargetLabel" style="color:var(--accent);margin-right:2px">Frame 1</b>
+  <button type="button" class="toolbtn" id="toolView">View</button>
+  <button type="button" class="toolbtn active" id="toolPaint">Paint Black</button>
+  <button type="button" class="toolbtn" id="toolErase">Eraser</button>
+  <label style="display:inline-flex;align-items:center;gap:4px;margin-left:4px">Size <input id="brushSize" type="range" min="2" max="120" value="26" style="width:72px;padding:0;accent-color:var(--accent)"><span id="brushSizeVal" style="width:26px;text-align:right">26</span></label>
+  <button type="button" class="toolbtn" id="clearLayerBtn" title="Clear painted strokes on current Mask or Frame">Clear strokes</button>
+  <button type="button" class="toolbtn" id="addMaskBtn" style="border-color:#42685c;color:var(--accent)">+ Insert mask here</button>
+ </div>
+ <div class="maskspanbar" id="maskSpanBar" hidden>
+  <span style="color:#fff;font-weight:600" id="maskSpanTitle">Mask 1 span:</span>
+  <label>Start F<input id="maskStartInput" type="number" min="1" max="1" value="1"></label>
+  <label>End F<input id="maskEndInput" type="number" min="1" max="1" value="1"></label>
+  <button type="button" class="toolbtn" id="maskFullBtn" title="Extend mask through final frame">To end</button>
+  <label style="display:inline-flex;align-items:center;gap:4px" title="Faintly show underlying frame behind white mask sheet while painting">Guide <input id="maskGhost" type="range" min="0" max="75" value="28" style="width:54px;padding:0;accent-color:var(--accent)"></label>
+  <button type="button" class="toolbtn danger" id="deleteMaskBtn">Delete mask</button>
+ </div>
+</div>
+<div class="screen" id="sourceScreen"><canvas id="sourceCanvas" class="paintable" width="640" height="360"></canvas><canvas class="overlay" id="brushOverlay" style="display:block"></canvas></div></section>
+<section class="preview"><div class="previewhead"><b id="reconTitle">Reconstructed memory · raw points</b><small id="renderDim">—</small></div><div class="screen"><canvas id="view" width="640" height="360"></canvas><canvas class="overlay" id="overlay"></canvas></div></section></div>
+<section><div id="clipBar" class="clipbar" hidden><button id="clipPlay">Play clip</button><button id="clipReset">First frame</button><label><input id="loopClip" type="checkbox"> Loop</label><input id="clipSeek" type="range" min="0" max="1" step="0.001" value="0"><span id="clipTime">0.00 s</span></div><div class="buttons" style="margin-top:8px"><button id="play">Pause motion</button><button id="resetTime">Reset phase</button><button id="showCenters">Show blob centers</button><button id="savePNG">Save PNG</button><label class="modepill"><input id="grayModeToggle" type="checkbox"> Grayscale mode (bake + view)</label></div><div class="range" style="margin-top:10px"><label for="phase">Phase (s)</label><input id="phase" type="range" min="0" max="20" step="0.01" value="0"><span id="phaseVal">0.00</span></div></section>
+<section><div class="metrics"><div class="metric"><small id="bytesLabel">Asset size (Color / Gray)</small><strong id="bytes">—</strong></div><div class="metric"><small>Active / allocated blobs</small><strong id="blobMetric">—</strong></div><div class="metric"><small>Active swarm points</small><strong id="pointMetric">—</strong></div><div class="metric"><small>Fit RMSE</small><strong id="errorMetric">—</strong></div></div><div class="statusline" style="margin-top:12px"><b>Optimizer</b><small id="evalCount">0 evaluations</small></div><progress id="progress" value="0" max="1"></progress><div id="status">Initializing renderer…</div><div class="warning" id="warning"></div><div id="log"></div></section>
+<section class="tiny"><b>Runtime model:</b> 7 bytes (color RGB565) / 6 bytes (true 8-bit grayscale) per stored SWM4 blob, 96-byte header (Min stagger @ byte 92, Max stagger @ byte 76). Mask layers and per-frame blackout strokes are pre-processing layers that knock pixels out to pure black before baking and never inflate the exported SWM file.</section>
+</div></main><div class="footer">SWM4+ format · Non-Destructive Timeline Masks & Brush · 3-Pass Spatiotemporal Tiered Baker · all processing in browser</div>
+<script type="module">
+const $=id=>document.getElementById(id), clamp=(v,a,b)=>Math.max(a,Math.min(b,v)), PI=Math.PI, TAU=2*PI;
+const defaults={count:300,updateGroups:3,maxUpdateGroups:6,multiPass:true,staticShare:.38,bodyShare:.34,inner:12,outer:24,core:.38,innerSize:.13,outerSize:.055,innerRad:.57,outerRad:1,spread:1,motion:3,speed:5,amp:.11,pulse:.22,turns:1.4,arms:3,seed:1337,shape:1,blurMode:0,blurRadius:0,renderW:256,blurScale:1,background:'#000000',blackCutoff:8,maxRadius:.5,fitMin:.035,fitMax:.22,radiusPolicy:'circle',init:'residual',edgeWeight:4,uniformTolerance:.6,initTrials:3,iterations:5,mutation:.65,relocate:.12,phaseSamples:1,sourceBlur:0,saturation:1,contrast:1,previewFPS:30,temporal:.06,motionSensitivity:.65,maxTravel:12,motionSampleCount:7,complexityBias:1,voronoiPasses:5,zSort:true,flowTrack:true};
+const cfg={...defaults}, inputs={};
+let budgetBaseBlobs=defaults.count;
+
+function controls(container, defs){for(const [key,label,type,a,b,step] of defs){const row=document.createElement('div');row.className='control';const l=document.createElement('label');l.textContent=label;l.htmlFor='c_'+key;let el;if(type==='select'){el=document.createElement('select');for(const [v,t] of a){const o=document.createElement('option');o.value=v;o.textContent=t;el.append(o);}}else{el=document.createElement('input');el.type=type;if(type==='number'){el.min=a;el.max=b;el.step=step??1;}}el.id='c_'+key;el.dataset.key=key;inputs[key]=el;row.append(l,el);$(container).append(row);el.addEventListener('change',()=>{if(type==='checkbox')cfg[key]=el.checked;else if(type==='number'){const v=Number(el.value);cfg[key]=Number.isFinite(v)?clamp(v,Number(el.min),Number(el.max)):defaults[key];if(Number(el.step)===1)cfg[key]=Math.round(cfg[key]);el.value=cfg[key];}else cfg[key]=typeof defaults[key]==='number'?Number(el.value):el.value;onSetting(key);});}}
+controls('fitControls',[
+ ['count','Maximum blobs','number',1,1024,1],
+ ['updateGroups','Min stagger steps (detail)','number',3,31,1],
+ ['maxUpdateGroups','Max stagger steps (large)','number',3,31,1],
+ ['radiusPolicy','Radius policy','select',[['uniform','Uniform circular'],['circle','Adaptive circular']]],
+ ['fitMin','Minimum radius (short side)','number',.004,1,.005],
+ ['fitMax','Maximum radius (short side)','number',.004,1,.005],
+ ['init','Initial placement','select',[['residual','Residual guided'],['importance','Importance map'],['uniform','Uniform grid']]]]);
+controls('swarmControls',[['inner','Inner dots / blob','number',0,128,1],['outer','Outer dots / blob','number',0,256,1],['core','Core diameter ratio','number',0,2,.02],['innerSize','Inner diameter ratio','number',0,1,.01],['outerSize','Outer diameter ratio','number',0,1,.005],['innerRad','Inner distribution radius','number',0,2,.02],['outerRad','Outer distribution radius','number',0,3,.02],['spread','Swarm radius multiplier','number',0,3,.05],['shape','Dot shape','select',[[0,'Square'],[1,'Circle']]],['seed','Global seed','number',0,4294967295,1]]);
+controls('motionControls',[['motion','Motion mode','select',[[0,'Stable shimmer'],[1,'Galactic spiral'],[2,'Breathing / pulse'],[3,'Turbulent drift']]],['speed','Motion speed','number',0,10,.05],['amp','Motion amplitude','number',0,1,.01],['pulse','Pulse intensity','number',0,1,.01],['turns','Spiral turns','number',0,8,.1],['arms','Spiral arms','number',1,12,1]]);
+controls('renderControls',[['renderW','Baker analysis width (px)','number',16,512,1],['maxRadius','Encoded max radius','number',.01,2,.01],['previewFPS','Preview FPS','number',1,60,1]]);
+controls('sourceControls',[['blackCutoff','Black cutoff (0–255)','number',0,64,1],['sourceBlur','Source pre-blur (px)','number',0,20,.5],['saturation','Saturation','number',0,2,.05],['contrast','Contrast','number',0,2,.05]]);
+controls('optControls',[
+ ['multiPass','3-pass spatiotemporal bake','checkbox'],
+ ['staticShare','Tier 1 static bg share','number',.1,.7,.02],
+ ['bodyShare','Tier 2 morph body share','number',.1,.7,.02],
+ ['voronoiPasses','Voronoi Lloyd passes (0 = off)','number',0,20,1],
+ ['zSort','Z-sort large→small within tiers','checkbox'],
+ ['flowTrack','Flow + scale-morph tracking','checkbox'],
+ ['complexityBias','Complexity allocation (0 = off)','number',0,1,.05],['edgeWeight','Edge importance','number',0,8,.1],['uniformTolerance','Uniform-region bias','number',0,2,.05],['initTrials','Candidates / new blob','number',1,12,1],['iterations','Refinement passes','number',0,50,1],['mutation','Mutation scale','number',.05,2,.05],['relocate','Relocation probability','number',0,1,.01],['phaseSamples','Animation phases / score','number',1,4,1],['temporal','Temporal coherence','number',0,2,.01],['motionSensitivity','Motion-path sensitivity (0 = off)','number',0,1,.05],['maxTravel','Base max travel (% diag / 3f)','number',0,100,1],['motionSampleCount','Intermediate video frames / interval','number',0,32,1]]);
+function syncInputs(){for(const [k,e] of Object.entries(inputs)){if(e.type==='checkbox')e.checked=cfg[k];else e.value=cfg[k];}}
+syncInputs();
+
+const VERT=`precision highp float; precision highp int;
+uniform sampler2D uA; uniform sampler2D uB; uniform int uCount; uniform int uInner; uniform int uOuter; uniform uint uSeed;
+uniform vec2 uDims; uniform vec2 uPointRange; uniform float uMaxRadius,uCore,uInnerSize,uOuterSize,uInnerRad,uOuterRad,uSpread,uTime,uMix,uSpeed,uAmp,uPulse,uTurns; uniform int uMode,uArms;
+out vec3 vColor;
+uint hash(uint x){x^=x>>16u;x*=0x7feb352du;x^=x>>15u;x*=0x846ca68bu;x^=x>>16u;return x;}
+float rand(uint x){return float(hash(x)&0x00ffffffu)/16777216.0;}
+vec4 bytes(sampler2D s,int x){return floor(texelFetch(s,ivec2(x,0),0)*255.0+0.5);}
+void main(){int id=gl_VertexID;int b=id%uCount;int p=id/uCount;
+vec4 axy=bytes(uA,b*3),bxy=bytes(uB,b*3);vec4 ar=bytes(uA,b*3+1),br=bytes(uB,b*3+1);vec4 meta=bytes(uA,b*3+2);
+vec2 ac=vec2(axy.x+axy.y*256.,axy.z+axy.w*256.)/65535.;vec2 bc=vec2(bxy.x+bxy.y*256.,bxy.z+bxy.w*256.)/65535.;
+float ra=ar.x,rb=br.x;vec3 ca=ar.yzw/255.,cb=br.yzw/255.;float span=max(1.,mod(meta.y,32.));float f=clamp((meta.x+uMix)/span,0.,1.);bool teleport=meta.y>=32.;
+if(teleport&&ra>0.&&rb>0.){if(f<1./3.){f*=3.;rb=0.;}else if(f<2./3.){gl_Position=vec4(2.,2.,2.,1.);gl_PointSize=1.;return;}else{f=(f-2./3.)*3.;ra=0.;}}
+else if(ra>0.&&rb==0.){f=clamp(f*span,0.,1.);}else if(ra==0.&&rb>0.){f=clamp(f*span-(span-1.),0.,1.);}
+if(ra==0.){ac=bc;ca=cb;}if(rb==0.){bc=ac;cb=ca;}float radius=mix(ra,rb,f)/255.;vec2 centerNorm=mix(ac,bc,f);vColor=mix(ca,cb,f);
+if(radius<=0.||all(equal(vColor,vec3(0.)))){gl_Position=vec4(2.,2.,2.,1.);gl_PointSize=1.;return;}
+uint bs=hash(uint(b)^uSeed);uint ps=hash(bs^uint(p)*0x9e3779b9u);float phase=rand(bs)*6.2831853;float ph=rand(ps)*6.2831853;float t=uTime*uSpeed;float r=0.;float theta=0.;float sizeRatio=uCore;float fr=0.;bool core=p==0;
+if(!core){bool inner=p<=uInner;int j=inner?p-1:p-uInner-1;int n=inner?uInner:uOuter;fr=(float(j)+.5)/max(float(n),1.);r=inner?sqrt(fr)*uInnerRad:sqrt(mix(uInnerRad*uInnerRad,uOuterRad*uOuterRad,fr));theta=float(j)*2.39996323+phase+(rand(ps+11u)-.5)*.34;sizeRatio=inner?uInnerSize:uOuterSize;sizeRatio*=.8+.4*rand(ps+29u);}
+vec2 off=vec2(0.);if(!core){if(uMode==1){float arm=float((p-1)%max(uArms,1));theta=phase+arm*6.2831853/float(max(uArms,1))+r*uTurns*6.2831853+t*(.6+.55/(.35+r))+(rand(ps+7u)-.5)*.45;r*=1.+uAmp*.4*sin(t*.9+ph);}else if(uMode==2){r*=1.+uPulse*sin(t*2.+phase);theta+=uAmp*.4*sin(t+ph);}else if(uMode==3){theta+=uAmp*(1.7*sin(t*(.5+rand(ps+17u))+ph)+.7*sin(t*2.1-ph));r*=1.+uAmp*.65*sin(t*1.4+ph);}else{theta+=uAmp*.7*sin(t*1.4+ph);r*=1.+uAmp*.5*sin(t*.91+ph);}off=vec2(cos(theta),sin(theta))*r*uSpread;}else if(uMode==2){sizeRatio*=1.+uPulse*.28*sin(t*2.+phase);}
+float shortSide=min(uDims.x,uDims.y);float radiusPx=radius*uMaxRadius*shortSide;vec2 d=off*radiusPx;vec2 center=vec2(centerNorm.x,1.-centerNorm.y)*uDims;vec2 xy=(center+d)/uDims*2.-1.;float diameter=2.*radiusPx*sizeRatio;if(diameter<.35){gl_Position=vec4(2.,2.,2.,1.);gl_PointSize=1.;return;}
+float priority=(float(id)+.5)/float(max(uCount*(1+uInner+uOuter),1));gl_Position=vec4(xy,-.9+1.8*priority,1.);gl_PointSize=clamp(diameter,uPointRange.x,uPointRange.y);}
+`;
+const POINT_FRAG=`precision highp float; uniform int uShape,uGray; in vec3 vColor; out vec4 fragColor; void main(){if(uShape==1){vec2 p=gl_PointCoord-.5;if(dot(p,p)>.25)discard;}fragColor=vec4(uGray==1?vec3(dot(vColor,vec3(.2126,.7152,.0722))):vColor,1.);}`;
+
+let grayMode=false;
+let singleColorImg=null, singleGrayImg=null, singlePaintCanvas=null, singleHasPaint=false;
+
+// NON-DESTRUCTIVE MASK & PER-FRAME KNOCKOUT LAYER SYSTEM
+// Masks are transparent canvases where drawn opaque black pixels knock out covered frames [start..end].
+let masks=[], nextMaskUid=1, activeMaskId=null;
+let paintTool='paint', brushRadius=26, maskGhostAlpha=0.28;
+let painting=false, lastPaintPt=null, hoverPt=null;
+
+function createLayerCanvas(w,h){
+ const c=document.createElement('canvas');c.width=Math.max(1,w);c.height=Math.max(1,h);
+ return c;
+}
+function createMaskObj(startFrame,endFrame,w=sourceW,h=sourceH,name=null){
+ const id=nextMaskUid++;
+ const canvas=createLayerCanvas(w,h);
+ const thumb=createLayerCanvas(120,Math.max(1,Math.round(120*h/Math.max(1,w))));
+ const m={id,name:name||`Mask ${masks.length+1}`,start:startFrame,end:endFrame,canvas,thumb,hasStrokes:false};
+ updateMaskThumb(m);
+ return m;
+}
+function updateMaskThumb(m){
+ const tw=m.thumb.width,th=m.thumb.height,ctx=m.thumb.getContext('2d');
+ ctx.fillStyle='#ffffff';ctx.fillRect(0,0,tw,th);
+ ctx.drawImage(m.canvas,0,0,tw,th);
+}
+function ensureDefaultMask(){
+ const total=Math.max(1,frames.length||1);
+ if(!masks.length){
+  masks=[createMaskObj(0,total-1,sourceW,sourceH,'Mask 1')];
+ }else{
+  for(const m of masks){
+   m.start=clamp(m.start,0,total-1);
+   m.end=clamp(Math.max(m.start,m.end),0,total-1);
+   if(m.canvas.width!==sourceW||m.canvas.height!==sourceH){
+    const nc=createLayerCanvas(sourceW,sourceH);
+    nc.getContext('2d').drawImage(m.canvas,0,0,sourceW,sourceH);
+    m.canvas=nc;
+    m.thumb=createLayerCanvas(120,Math.max(1,Math.round(120*sourceH/Math.max(1,sourceW))));
+    updateMaskThumb(m);
+   }
+  }
+ }
+}
+function getActiveMask(){return masks.find(m=>m.id===activeMaskId)||null;}
+function masksCoveringFrame(frameIdx){return masks.filter(m=>frameIdx>=m.start&&frameIdx<=m.end);}
+function framePaintCanvas(frameIdx){
+ if(frames.length){
+  const f=frames[frameIdx];if(!f)return null;
+  if(!f.paintCanvas){f.paintCanvas=createLayerCanvas(sourceW,sourceH);f.hasPaint=false;}
+  return f.paintCanvas;
+ }
+ if(!singlePaintCanvas){singlePaintCanvas=createLayerCanvas(sourceW,sourceH);singleHasPaint=false;}
+ return singlePaintCanvas;
+}
+function frameHasPaint(frameIdx){return frames.length?!!frames[frameIdx]?.hasPaint:singleHasPaint;}
+
+// Composites base image + all covering timeline masks + frame-specific blackout paint layer
+const compositeScratch=document.createElement('canvas');
+function compositeSourceForFrame(baseImg,frameIdx,outCanvas=compositeScratch){
+ if(!baseImg)return null;
+ const w=baseImg.width,h=baseImg.height;
+ if(outCanvas.width!==w||outCanvas.height!==h){outCanvas.width=w;outCanvas.height=h;}
+ const ctx=outCanvas.getContext('2d');
+ ctx.globalCompositeOperation='source-over';
+ ctx.fillStyle='#000';ctx.fillRect(0,0,w,h);
+ ctx.drawImage(baseImg,0,0,w,h);
+ for(const m of masksCoveringFrame(frameIdx)){
+  if(m.hasStrokes)ctx.drawImage(m.canvas,0,0,w,h);
+ }
+ if(frameHasPaint(frameIdx)){
+  const fp=framePaintCanvas(frameIdx);
+  if(fp)ctx.drawImage(fp,0,0,w,h);
+ }
+ return outCanvas;
+}
+
+function luma(r,g,b){return Math.round(.2126*r+.7152*g+.0722*b);}
+function makeGrayCanvas(img,w,h){
+ const c=document.createElement('canvas');c.width=w;c.height=h;
+ const ctx=c.getContext('2d',{willReadFrequently:true});
+ ctx.fillStyle='#000';ctx.fillRect(0,0,w,h);ctx.drawImage(img,0,0,w,h);
+ const im=ctx.getImageData(0,0,w,h),d=im.data;
+ for(let i=0;i<d.length;i+=4){const y=luma(d[i],d[i+1],d[i+2]);d[i]=d[i+1]=d[i+2]=y;}
+ ctx.putImageData(im,0,0);return c;
+}
+function makeColorCanvas(img,w,h){
+ if(img instanceof HTMLCanvasElement && img.width===w && img.height===h)return img;
+ const c=document.createElement('canvas');c.width=w;c.height=h;
+ const ctx=c.getContext('2d');ctx.fillStyle='#000';ctx.fillRect(0,0,w,h);ctx.drawImage(img,0,0,w,h);
+ return c;
+}
+
+function rgb565(r,g,b){return (Math.round(clamp(r,0,255)*31/255)<<11)|(Math.round(clamp(g,0,255)*63/255)<<5)|Math.round(clamp(b,0,255)*31/255);}
+function from565(v){return [Math.round((v>>11&31)*255/31),Math.round((v>>5&63)*255/63),Math.round((v&31)*255/31)];}
+function packRGB(c){return (Math.round(clamp(c[0],0,255))<<16)|(Math.round(clamp(c[1],0,255))<<8)|Math.round(clamp(c[2],0,255));}
+function unpackRGB(c){return [(c>>16)&255,(c>>8)&255,c&255];}
+function quantRGB(c){
+ if(grayMode){const y=clamp(luma(c[0],c[1],c[2]),0,255);return packRGB([y,y,y]);}
+ return packRGB(from565(rgb565(...c)));
+}
+function nonZeroQuant(r,g,b){return grayMode?luma(r,g,b)>0:rgb565(r,g,b)!==0;}
+function gray8(c){const [r,g,b]=unpackRGB(c);return luma(r,g,b);}
+function quantBG(){return [0,0,0];}
+function dimensions(){const aspect=sourceW/sourceH;const w=Math.max(1,Math.round(cfg.renderW)),h=importedDims?importedDims.h:Math.max(1,Math.min(1024,Math.round(w/aspect)));const bw=Math.max(1,Math.round(w*cfg.blurScale)),bh=importedDims?importedDims.bh:Math.max(1,Math.round(h*cfg.blurScale));return {w,h,bw:importedDims?importedDims.bw:bw,bh};}
+function pointUniforms(t,d,range,count){return {uCount:count,uInner:cfg.inner,uOuter:cfg.outer,uSeed:cfg.seed>>>0,uDims:[d.w,d.h],uPointRange:range,uMaxRadius:cfg.maxRadius,uCore:cfg.core,uInnerSize:cfg.innerSize,uOuterSize:cfg.outerSize,uInnerRad:Math.min(cfg.innerRad,cfg.outerRad),uOuterRad:cfg.outerRad,uSpread:cfg.spread,uTime:t,uMix:0,uSpeed:cfg.speed,uAmp:cfg.amp,uPulse:cfg.pulse,uTurns:cfg.turns,uMode:cfg.motion,uArms:cfg.arms,uShape:cfg.shape,uGray:grayMode?1:0};}
+function gpuPack(records){const out=new Uint8Array(records.length/4*12);for(let i=0,j=0;i<records.length;i+=4,j+=12){const c=records[i+3];out[j]=records[i]&255;out[j+1]=records[i]>>8;out[j+2]=records[i+1]&255;out[j+3]=records[i+1]>>8;out[j+4]=records[i+2];out[j+5]=(c>>16)&255;out[j+6]=(c>>8)&255;out[j+7]=c&255;out[j+8]=records.phase?.[i/2]||0;out[j+9]=records.phase?.[i/2+1]||1;}return out;}
+class NativeBackend{
+ constructor(canvas){this.canvas=canvas;const gl=canvas.getContext('webgl2',{alpha:false,antialias:false,depth:true,preserveDrawingBuffer:true});if(!gl)throw Error('WebGL2 is required');this.gl=gl;this.range=Array.from(gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE));this.point=this.program(VERT,POINT_FRAG);this.vao=gl.createVertexArray();gl.bindVertexArray(this.vao);this.slots=[{tex:gl.createTexture(),n:0,ref:null},{tex:gl.createTexture(),n:0,ref:null}];this.a=0;this.b=0;this.mix=0;this.targets=[];this.backend='Native WebGL2 (offline)';}
+ program(v,f){const gl=this.gl;const compile=(type,src)=>{const s=gl.createShader(type);gl.shaderSource(s,'#version 300 es\n'+src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));return s;};const vs=compile(gl.VERTEX_SHADER,v),fs=compile(gl.FRAGMENT_SHADER,f),p=gl.createProgram();gl.attachShader(p,vs);gl.attachShader(p,fs);gl.linkProgram(p);gl.deleteShader(vs);gl.deleteShader(fs);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));return {p,loc:{}};}
+ loc(p,n){return p.loc[n]??(p.loc[n]=this.gl.getUniformLocation(p.p,n));}
+ target(w,h,depth){const gl=this.gl,t=gl.createTexture(),f=gl.createFramebuffer();gl.bindTexture(gl.TEXTURE_2D,t);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,null);for(const n of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,n,gl.LINEAR);for(const n of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,n,gl.CLAMP_TO_EDGE);gl.bindFramebuffer(gl.FRAMEBUFFER,f);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,t,0);let rb=null;if(depth){rb=gl.createRenderbuffer();gl.bindRenderbuffer(gl.RENDERBUFFER,rb);gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT24,w,h);gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,rb);}if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error('Framebuffer incomplete');return {t,f,rb,w,h};}
+ setup(d){const key=[d.w,d.h,d.bw,d.bh].join(',');if(key===this.key)return;const gl=this.gl;for(const o of this.targets){gl.deleteTexture(o.t);gl.deleteFramebuffer(o.f);if(o.rb)gl.deleteRenderbuffer(o.rb);}this.targets=[this.target(d.w,d.h,true)];this.key=key;}
+ writeSlot(i,records,cache){const gl=this.gl,o=this.slots[i],packed=gpuPack(records),n=packed.length/4;gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,o.tex);if(n!==o.n){gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,n,1,0,gl.RGBA,gl.UNSIGNED_BYTE,packed);for(const p of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,p,gl.NEAREST);for(const p of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,p,gl.CLAMP_TO_EDGE);o.n=n;}else gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,n,1,gl.RGBA,gl.UNSIGNED_BYTE,packed);o.ref=cache?records:null;}
+ upload(records){this.writeSlot(0,records,false);this.slots[1].ref=null;this.a=this.b=0;this.mix=0;}
+ pair(a,b,m){setPair(this,a,b,m);}
+ bindTarget(o){const gl=this.gl;gl.bindFramebuffer(gl.FRAMEBUFFER,o?o.f:null);gl.viewport(0,0,o?o.w:this.canvas.width,o?o.h:this.canvas.height);}
+ render(records,t,d,direct=false){if(!direct)this.setup(d);const gl=this.gl,p=this.point,o=direct?null:this.targets[0];this.bindTarget(o);if(!direct&&this.depthKey!==this.key){this.depthBits=gl.getFramebufferAttachmentParameter(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.FRAMEBUFFER_ATTACHMENT_DEPTH_SIZE);this.depthKey=this.key;}gl.bindVertexArray(this.vao);gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LESS);gl.depthMask(true);gl.disable(gl.BLEND);gl.clearColor(...quantBG(),1);gl.clearDepth(1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.useProgram(p.p);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,this.slots[this.a].tex);gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,this.slots[this.b].tex);gl.uniform1i(this.loc(p,'uA'),0);gl.uniform1i(this.loc(p,'uB'),1);const u=pointUniforms(t,d,this.range,records.length/4);u.uMix=this.mix;u.uGray=grayMode?1:0;for(const [k,v] of Object.entries(u)){const l=this.loc(p,k);if(Array.isArray(v))gl.uniform2fv(l,v);else if(k==='uSeed')gl.uniform1ui(l,v);else if(['uCount','uInner','uOuter','uMode','uArms','uShape','uGray'].includes(k))gl.uniform1i(l,v);else gl.uniform1f(l,v);}gl.drawArrays(gl.POINTS,0,records.length/4*(1+cfg.inner+cfg.outer));if(!direct)this.output=o;return o;}
+ read(out,buf){const gl=this.gl;this.bindTarget(out);gl.readPixels(0,0,out.w,out.h,gl.RGBA,gl.UNSIGNED_BYTE,buf);}
+ resize(w,h){if(this.canvas.width!==w||this.canvas.height!==h){this.canvas.width=w;this.canvas.height=h;}}
+}
+class ThreeBackend{
+ constructor(canvas,T){this.T=T;this.canvas=canvas;this.renderer=new T.WebGLRenderer({canvas,alpha:false,antialias:false,depth:true,preserveDrawingBuffer:true});this.renderer.autoClear=false;this.renderer.setPixelRatio(1);this.gl=this.renderer.getContext();this.range=Array.from(this.gl.getParameter(this.gl.ALIASED_POINT_SIZE_RANGE));this.camera=new T.Camera();this.ps=new T.Scene();this.pu={uA:{value:null},uB:{value:null}};for(const [k,v] of Object.entries(pointUniforms(0,{w:1,h:1},this.range,1)))this.pu[k]={value:v};this.pm=new T.RawShaderMaterial({glslVersion:T.GLSL3,vertexShader:VERT,fragmentShader:POINT_FRAG,uniforms:this.pu,transparent:false,blending:T.NoBlending,depthTest:true,depthWrite:true,depthFunc:T.LessDepth});this.pg=new T.BufferGeometry();this.points=new T.Points(this.pg,this.pm);this.points.frustumCulled=false;this.ps.add(this.points);this.targets=[];this.slots=[{tex:null,ref:null},{tex:null,ref:null}];this.a=0;this.b=0;this.mix=0;this.backend='Three.js r'+T.REVISION;}
+ target(w,h,depth){const T=this.T;const rt=new T.WebGLRenderTarget(w,h,{minFilter:T.LinearFilter,magFilter:T.LinearFilter,depthBuffer:depth,stencilBuffer:false,type:T.UnsignedByteType,format:T.RGBAFormat});rt.texture.generateMipmaps=false;return {rt,w,h,t:rt.texture};}
+ setup(d){const key=[d.w,d.h,d.bw,d.bh].join(',');if(key===this.key)return;for(const o of this.targets)o.rt.dispose();this.targets=[this.target(d.w,d.h,true)];this.key=key;}
+ writeSlot(i,records,cache){const T=this.T,o=this.slots[i],packed=gpuPack(records);if(!o.tex||o.tex.image.width!==packed.length/4){if(o.tex)o.tex.dispose();o.tex=new T.DataTexture(packed,packed.length/4,1,T.RGBAFormat,T.UnsignedByteType);o.tex.minFilter=o.tex.magFilter=T.NearestFilter;o.tex.generateMipmaps=false;}else o.tex.image.data.set(packed);o.tex.needsUpdate=true;o.ref=cache?records:null;}
+ upload(records){this.writeSlot(0,records,false);this.slots[1].ref=null;this.a=this.b=0;this.mix=0;}
+ pair(a,b,m){setPair(this,a,b,m);}
+ render(records,t,d,direct=false){if(!direct)this.setup(d);const T=this.T,total=records.length/4*(1+cfg.inner+cfg.outer);if(total!==this.total){this.pg.dispose();this.pg=new T.BufferGeometry();this.pg.setAttribute('position',new T.BufferAttribute(new Float32Array(total*3),3));this.points.geometry=this.pg;this.total=total;}for(const [k,v] of Object.entries(pointUniforms(t,d,this.range,records.length/4)))this.pu[k].value=v;this.pu.uMix.value=this.

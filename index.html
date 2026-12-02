@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>SWM4+ — Swarm Memory Baker (Masks + Spatiotemporal Coarse-to-Fine)</title>
+
+    <link rel="stylesheet" href="styles.css" />
+    <script defer src="js/app-state.js"></script>
+    <script defer src="js/controls.js"></script>
+    <script defer src="js/renderer.js"></script>
+    <script defer src="js/masks.js"></script>
+    <script defer src="js/images.js"></script>
+    <script defer src="js/stagger.js"></script>
+    <script defer src="js/motion.js"></script>
+    <script defer src="js/blob-candidates.js"></script>
+    <script defer src="js/optimizer.js"></script>
+    <script defer src="js/swm.js"></script>
+    <script defer src="js/timeline.js"></script>
+    <script defer src="js/video.js"></script>
+    <script defer src="js/main.js"></script>
+  </head>
+  <body>
+    <header>
+      <div>
+        <h1><span>SWM4+</span> / Memory baker</h1>
+        <div class="sub">Timeline Masks & Frame Paint · 3-Pass Spatiotemporal Stagger · Dual Gray/Color</div>
+      </div>
+      <span class="tag" id="backend">INITIALIZING</span>
+    </header>
+    <main>
+      <aside id="controls">
+        <section>
+          <div id="drop">Drop an image or video here</div>
+          <div class="buttons">
+            <button id="openImage">Load image</button><button id="openVideo">Load video</button
+            ><button id="sample">Sample</button>
+          </div>
+          <input id="imageFile" type="file" accept="image/*" hidden /><input
+            id="videoFile"
+            type="file"
+            accept="video/*,.mp4,.webm,.mov,.m4v"
+            hidden
+          />
+          <div class="control">
+            <label for="interval">Snapshot interval (seconds)</label
+            ><input id="interval" type="number" min="0.05" max="3600" step="0.05" value="1" />
+          </div>
+          <div class="buttons">
+            <button id="extract" disabled>Re-extract frames</button
+            ><button id="extractGray" disabled>Extract grayscale</button>
+          </div>
+          <p class="tiny muted" id="clipInfo">Masks & frame paint layers persist across rebakes.</p>
+          <div class="buttons" style="margin-top: 7px">
+            <button id="import">Import SWM</button><button id="export">Export color</button
+            ><button id="exportGray">Export grayscale</button>
+          </div>
+          <input id="swmFile" type="file" accept=".swm,application/octet-stream" hidden />
+        </section>
+        <details open>
+          <summary>01 / Blob fitting & dynamic stagger</summary>
+          <div id="fitControls"></div>
+          <div class="staggerbox">
+            <div id="staggerInfo">—</div>
+            <button type="button" class="subtlebtn" id="matchBudgetBtn">Match 3-step byte budget</button>
+          </div>
+          <div class="buttons" style="margin-top: 10px">
+            <button class="primary" id="bake">Bake image</button><button id="refine">Refine</button
+            ><button id="stop" disabled>Stop</button>
+          </div>
+          <p class="tiny muted">
+            <b>3-Pass Spatiotemporal Allocation:</b> Pass 1 locks persistent background regions into slow
+            <b>Max-stagger</b> slots (back Z); Pass 2 fits moving/morphing forms into mid slots; Pass 3
+            assigns fast <b>Min-stagger</b> slots strictly to sharp/moving details on top.
+          </p>
+        </details>
+        <details open>
+          <summary>02 / Swarm construction</summary>
+          <div id="swarmControls"></div>
+        </details>
+        <details open>
+          <summary>03 / Motion</summary>
+          <div id="motionControls"></div>
+        </details>
+        <details open>
+          <summary>04 / Raw rendering & fitting</summary>
+          <div id="renderControls"></div>
+        </details>
+        <details>
+          <summary>05 / Source preparation</summary>
+          <div id="sourceControls"></div>
+          <p class="tiny muted">
+            Black is empty background. Painted black strokes on Masks or Frames are excluded from blob
+            placement automatically.
+          </p>
+        </details>
+        <details open>
+          <summary>06 / Optimization tuning</summary>
+          <div id="optControls"></div>
+          <p class="tiny muted">
+            <b>Multi-pass coarse-to-fine</b> scans temporal variance across the clip so static shapes get long
+            lifecycles and moving/growing details get fast update slots.
+          </p>
+        </details>
+      </aside>
+      <div class="maincol">
+        <div class="previewgrid">
+          <section class="preview">
+            <div class="previewhead">
+              <b id="sourceTitle">Source / prepared (Color)</b><small id="sourceDim">—</small>
+            </div>
+            <div class="paintbar">
+              <button
+                type="button"
+                id="toolBrush"
+                class="toolbtn active"
+                title="Paint black to mask out details"
+              >
+                Brush (Black)
+              </button>
+              <button
+                type="button"
+                id="toolErase"
+                class="toolbtn"
+                title="Erase painted strokes on active Mask or Frame (or Right-Click drag)"
+              >
+                Eraser
+              </button>
+              <label
+                style="display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: #bed3ce"
+                >Size <input id="brushSize" type="range" min="2" max="140" value="26" /><span
+                  id="brushSizeVal"
+                  style="width: 26px"
+                  >26</span
+                ></label
+              >
+              <button type="button" id="clearLayer" title="Clear strokes on current Mask or Frame">
+                Clear strokes
+              </button>
+              <button type="button" id="addMaskTop">+ Add Mask</button>
+              <small id="editTargetLabel" style="margin-left: auto; color: var(--accent); font-weight: 600"
+                >Editing: Frame 1</small
+              >
+            </div>
+            <div id="maskBar" class="maskbar" hidden>
+              <b id="maskNameLabel" style="color: var(--accent)">Mask 1</b>
+              <label>Start <input id="maskStart" type="number" min="1" max="1" value="1" /></label>
+              <label>End <input id="maskEnd" type="number" min="1" max="1" value="1" /></label>
+              <label
+                style="display: inline-flex; align-items: center; gap: 4px; cursor: pointer"
+                title="Faintly show frame underneath white mask while drawing"
+                ><input id="maskGhost" type="checkbox" checked /> Ghost ref</label
+              >
+              <button type="button" id="deleteMask" class="dangerbtn" style="margin-left: auto">
+                Delete mask
+              </button>
+            </div>
+            <div id="frameGrid" class="framegrid"></div>
+            <div class="screen paintscreen" id="sourceScreen">
+              <canvas id="sourceCanvas" width="640" height="360"></canvas
+              ><canvas class="overlay" id="brushOverlay" style="display: block"></canvas>
+            </div>
+          </section>
+          <section class="preview">
+            <div class="previewhead">
+              <b id="reconTitle">Reconstructed memory · raw points</b><small id="renderDim">—</small>
+            </div>
+            <div class="screen">
+              <canvas id="view" width="640" height="360"></canvas
+              ><canvas class="overlay" id="overlay"></canvas>
+            </div>
+          </section>
+        </div>
+        <section>
+          <div id="clipBar" class="clipbar" hidden>
+            <button id="clipPlay">Play clip</button><button id="clipReset">First frame</button
+            ><label><input id="loopClip" type="checkbox" /> Loop</label
+            ><input id="clipSeek" type="range" min="0" max="1" step="0.001" value="0" /><span id="clipTime"
+              >0.00 s</span
+            >
+          </div>
+          <div class="buttons" style="margin-top: 8px">
+            <button id="play">Pause motion</button><button id="resetTime">Reset phase</button
+            ><button id="showCenters">Show blob centers</button><button id="savePNG">Save PNG</button
+            ><label class="modepill"
+              ><input id="grayModeToggle" type="checkbox" /> Grayscale mode (bake + view)</label
+            >
+          </div>
+          <div class="range" style="margin-top: 10px">
+            <label for="phase">Phase (s)</label
+            ><input id="phase" type="range" min="0" max="20" step="0.01" value="0" /><span id="phaseVal"
+              >0.00</span
+            >
+          </div>
+        </section>
+        <section>
+          <div class="metrics">
+            <div class="metric">
+              <small id="bytesLabel">Asset size (Color / Gray)</small><strong id="bytes">—</strong>
+            </div>
+            <div class="metric">
+              <small>Active / allocated blobs</small><strong id="blobMetric">—</strong>
+            </div>
+            <div class="metric"><small>Active swarm points</small><strong id="pointMetric">—</strong></div>
+            <div class="metric"><small>Fit RMSE</small><strong id="errorMetric">—</strong></div>
+          </div>
+          <div class="statusline" style="margin-top: 12px">
+            <b>Optimizer</b><small id="evalCount">0 evaluations</small>
+          </div>
+          <progress id="progress" value="0" max="1"></progress>
+          <div id="status">Initializing renderer…</div>
+          <div class="warning" id="warning"></div>
+          <div id="log"></div>
+        </section>
+        <section class="tiny">
+          <b>Runtime model:</b> 7B color / 6B grayscale per stored SWM4 blob, 96B header (Min stagger @ byte
+          92, Max stagger @ byte 76). Masks & per-frame paint layers act purely as non-destructive
+          pre-processing and never bloat exported `.swm` files.
+        </section>
+      </div>
+    </main>
+    <div class="footer">
+      SWM4+ · Non-Destructive Timeline Masks & Frame Paint · 3-Pass Spatiotemporal Coarse-to-Fine · Dual
+      Color/Gray
+    </div>
+  </body>
+</html>
