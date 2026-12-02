@@ -300,7 +300,7 @@
     }
     state.grayMode = gray;
     $('grayModeToggle').checked = gray;
-    inputs.saturation.disabled = gray;
+    app.controls.syncGrayInputs();
     state.hasFit = true;
     state.fitError = null;
     state.time = 0;

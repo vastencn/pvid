@@ -59,6 +59,12 @@
     }
   }
 
+  function syncGrayInputs() {
+    for (const input of [inputs.saturation, inputs.chromaWeight]) {
+      if (input) input.disabled = state.baking || state.grayMode;
+    }
+  }
+
   function log(s) {
     const el = $('log');
     el.textContent = (s + '\n' + el.textContent).slice(0, 4000);
@@ -172,7 +178,7 @@
   async function applyGrayModeSwitch(rebakeNow = true) {
     if (state.baking || state.extracting) return;
     $('grayModeToggle').checked = state.grayMode;
-    inputs.saturation.disabled = state.grayMode;
+    syncGrayInputs();
     state.editRevision++;
     app.masks.rebuildThumbnailsAndSource(0, Math.max(0, state.frames.length - 1));
     state.dirty = true;
@@ -215,10 +221,14 @@
         'blurMode',
         'edgeWeight',
         'complexityBias',
+        'lumaWeight',
+        'chromaWeight',
       ].includes(k)
     ) {
       state.editRevision++;
       app.masks.rebuildThumbnailsAndSource(0, Math.max(0, state.frames.length - 1));
+    } else if (k === 'priorityOpacity' && state.showPriorityOverlay) {
+      app.masks.drawSourceDisplay();
     }
     state.fitError = null;
     state.dirty = true;
@@ -227,7 +237,8 @@
 
   function setBusy(v) {
     state.baking = v;
-    for (const e of Object.values(inputs)) e.disabled = v || (e === inputs.saturation && state.grayMode);
+    for (const e of Object.values(inputs)) e.disabled = v;
+    syncGrayInputs();
     for (const k of [
       'openImage',
       'openVideo',
@@ -351,14 +362,24 @@
       ['saturation', 'Saturation', 'number', 0, 2, 0.05],
       ['contrast', 'Contrast', 'number', 0, 2, 0.05],
     ]);
+    const priorityPanel = $('priorityControls');
+    controls(priorityPanel ? 'priorityControls' : 'optControls', [
+      ['complexityBias', 'Complexity allocation (0 = off)', 'number', 0, 1, 0.05],
+      ['edgeWeight', 'Edge importance', 'number', 0, 8, 0.1],
+      ['uniformTolerance', 'Uniform-region bias', 'number', 0, 2, 0.05],
+    ]);
+    if (priorityPanel) {
+      controls('priorityControls', [
+        ['lumaWeight', 'Brightness priority', 'number', 0, 4, 0.1],
+        ['chromaWeight', 'Color chroma priority', 'number', 0, 4, 0.1],
+        ['priorityOpacity', 'Heatmap opacity', 'number', 0.05, 1, 0.05],
+      ]);
+    }
     controls('optControls', [
       ['multiPass', '3-pass spatiotemporal coarse→fine', 'checkbox'],
       ['voronoiPasses', 'Voronoi Lloyd passes (0 = off)', 'number', 0, 20, 1],
       ['zSort', 'Tier-locked Z-sort large→small', 'checkbox'],
       ['flowTrack', 'Scale+flow advect moving blobs', 'checkbox'],
-      ['complexityBias', 'Complexity allocation (0 = off)', 'number', 0, 1, 0.05],
-      ['edgeWeight', 'Edge importance', 'number', 0, 8, 0.1],
-      ['uniformTolerance', 'Uniform-region bias', 'number', 0, 2, 0.05],
       ['initTrials', 'Candidates / new blob', 'number', 1, 12, 1],
       ['iterations', 'Refinement passes', 'number', 0, 50, 1],
       ['mutation', 'Mutation scale', 'number', 0.05, 2, 0.05],
@@ -389,6 +410,7 @@
   app.controls = {
     initializeControls,
     syncInputs,
+    syncGrayInputs,
     log,
     status,
     updateModeHeaders,

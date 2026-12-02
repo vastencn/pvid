@@ -5,7 +5,7 @@
 ((app) => {
   const state = app.state;
 
-  const { cfg, inputs } = state;
+  const { cfg } = state;
 
   const { $, clamp, yieldUI } = app.util;
 
@@ -63,7 +63,7 @@
     if (forceGray !== null) {
       state.grayMode = forceGray;
       $('grayModeToggle').checked = state.grayMode;
-      inputs.saturation.disabled = state.grayMode;
+      app.controls.syncGrayInputs();
     }
     const interval = options.interval ?? Math.round(Number($('interval').value) * 1000);
     if (!Number.isFinite(interval) || interval < 50 || interval > 3600000) {

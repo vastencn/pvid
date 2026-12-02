@@ -59,15 +59,29 @@
     }
     values.sort((a, b) => a - b);
     const scaleDetail = Math.max(0.008, values[Math.floor(values.length * 0.9)] || 0);
-    const complexityMap = new Float32Array(np);
+    const complexityMap = new Float32Array(np),
+      lumaW = cfg.lumaWeight,
+      chromaW = state.grayMode ? 0 : cfg.chromaWeight;
     let sum = 0;
     for (let i = 0; i < np; i++) {
       const c = Math.min(1, local[i] / scaleDetail),
         bias = cfg.complexityBias,
         boost = 1 - bias + bias * (0.12 + 3.88 * c * c);
       complexityMap[i] = c;
-      weights[i] = foreground[i] ? (1 + cfg.edgeWeight * sourceEdge[i] * 3) * boost : 1;
-      importance[i] = foreground[i] ? (0.07 + sourceEdge[i] * 4) * boost : 0;
+      if (foreground[i]) {
+        const k = i * 4,
+          pr = reference[k],
+          pg = reference[k + 1],
+          pb = reference[k + 2],
+          lum = state.grayMode ? pr / 255 : (0.2126 * pr + 0.7152 * pg + 0.0722 * pb) / 255,
+          chr = state.grayMode ? 0 : (Math.max(pr, pg, pb) - Math.min(pr, pg, pb)) / 255,
+          colorBoost = 1 + lumaW * lum * 2 + chromaW * chr * 2.5;
+        weights[i] = (1 + cfg.edgeWeight * sourceEdge[i] * 3) * boost * colorBoost;
+        importance[i] = (0.07 + sourceEdge[i] * 4) * boost * colorBoost;
+      } else {
+        weights[i] = 1;
+        importance[i] = 0;
+      }
       sum += weights[i];
     }
     weights.sum = sum;
@@ -87,6 +101,62 @@
     const inv = 1 / maxVal;
     for (let i = 0; i < np; i++) base[i] *= inv;
     return base;
+  }
+
+  const heatScratch = document.createElement('canvas');
+  let heatSource;
+
+  function renderHeatmap(w = state.refW, h = state.refH) {
+    if (!w || !h || !state.foreground) return null;
+    if (heatSource === state.importance && heatScratch.width === w && heatScratch.height === h)
+      return heatScratch;
+    if (heatScratch.width !== w || heatScratch.height !== h) {
+      heatScratch.width = w;
+      heatScratch.height = h;
+    }
+    const base = evaluateBasePriority(w, h),
+      ctx = heatScratch.getContext('2d'),
+      im = ctx.createImageData(w, h),
+      d = im.data;
+    for (let y = 0; y < h; y++) {
+      const srcRow = (h - 1 - y) * w,
+        dstRow = y * w;
+      for (let x = 0; x < w; x++) {
+        const gi = srcRow + x,
+          k = (dstRow + x) * 4;
+        if (!state.foreground[gi]) continue;
+        const v = clamp(Math.pow(base[gi], 0.65), 0, 1);
+        let r, g, b;
+        if (v < 0.25) {
+          const t = v * 4;
+          r = 0;
+          g = Math.round(t * 200);
+          b = Math.round(140 + t * 115);
+        } else if (v < 0.5) {
+          const t = (v - 0.25) * 4;
+          r = 0;
+          g = Math.round(200 + t * 55);
+          b = Math.round(255 * (1 - t));
+        } else if (v < 0.75) {
+          const t = (v - 0.5) * 4;
+          r = Math.round(t * 255);
+          g = 255;
+          b = 0;
+        } else {
+          const t = (v - 0.75) * 4;
+          r = 255;
+          g = Math.round(255 * (1 - t * 0.82));
+          b = Math.round(t * 90);
+        }
+        d[k] = r;
+        d[k + 1] = g;
+        d[k + 2] = b;
+        d[k + 3] = 255;
+      }
+    }
+    ctx.putImageData(im, 0, 0);
+    heatSource = state.importance;
+    return heatScratch;
   }
 
   // Scaffolding hook for future per-frame / clip-wide priority modifier mask layers.
@@ -218,6 +288,7 @@
   app.priority = {
     buildFrameMaps,
     evaluateBasePriority,
+    renderHeatmap,
     applyModifiers,
     evaluateFramePriority,
     computeAddressedCoverage,

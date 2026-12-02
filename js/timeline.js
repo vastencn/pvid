@@ -142,6 +142,7 @@
       state.source = app.images.activeFrameImg(f);
       state.records = f.data.slice();
       state.fitError = f.error;
+      if (state.showPriorityOverlay && state.source) app.images.prepare(i, false);
       if (app.editorTimeline && state.source) app.masks.drawSourceDisplay();
       else if (!state.activeMaskId && f.thumb) {
         const c = $('sourceCanvas');

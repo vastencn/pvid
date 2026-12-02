@@ -67,7 +67,14 @@
     if (!state.masks.length) {
       maskSeq = 1;
       state.masks = [
-        { id: maskSeq++, name: 'Mask 1', start: 0, end: Math.max(0, nf - 1), canvas: createWhiteLayer(w, h) },
+        {
+          id: maskSeq++,
+          name: 'Mask 1',
+          start: 0,
+          end: Math.max(0, nf - 1),
+          visible: true,
+          canvas: createWhiteLayer(w, h),
+        },
       ];
     } else {
       for (const m of state.masks) {
@@ -100,7 +107,7 @@
 
   function masksForFrame(frameIdx) {
     const idx = state.frames.length ? frameIdx : 0;
-    return state.masks.filter((m) => idx >= m.start && idx <= m.end);
+    return state.masks.filter((m) => m.visible !== false && idx >= m.start && idx <= m.end);
   }
 
   const compScratch = document.createElement('canvas');
@@ -134,7 +141,7 @@
   }
 
   // Display the active mask and optional reference image, or the prepared frame.
-  function drawSourceDisplay() {
+  function drawSourceDisplay(showOverlay = true) {
     const s = $('sourceCanvas');
     const scale = Math.min(1, 1000 / Math.max(state.sourceW, state.sourceH)),
       sw = Math.max(1, Math.round(state.sourceW * scale)),
@@ -144,8 +151,17 @@
       s.height = sh;
     }
     const sc = s.getContext('2d');
+    function drawOverlay() {
+      if (!showOverlay || !state.showPriorityOverlay || !state.source) return;
+      const heatmap = app.priority.renderHeatmap();
+      if (!heatmap) return;
+      sc.save();
+      sc.globalAlpha = cfg.priorityOpacity;
+      sc.drawImage(heatmap, 0, 0, sw, sh);
+      sc.restore();
+    }
     const m = getActiveMask();
-    if (m) {
+    if (m && m.visible !== false) {
       sc.fillStyle = '#ffffff';
       sc.fillRect(0, 0, sw, sh);
       if ($('maskGhost').checked) {
@@ -166,11 +182,14 @@
       sc.globalCompositeOperation = 'multiply';
       sc.drawImage(m.canvas, 0, 0, sw, sh);
       sc.restore();
+      drawOverlay();
       return;
     }
     const snapshot = app.editorTimeline?.sourceSnapshot();
     if (snapshot) {
+      sc.clearRect(0, 0, sw, sh);
       sc.drawImage(snapshot, 0, 0, sw, sh);
+      drawOverlay();
       return;
     }
     if (!state.source || !state.foreground) return;
@@ -197,6 +216,7 @@
         }
       }
     sc.putImageData(preview, 0, 0);
+    drawOverlay();
   }
 
   function buildMaskThumb(m) {
@@ -234,7 +254,7 @@
     const c = f.thumb || document.createElement('canvas');
     c.width = tw;
     c.height = th;
-    drawSourceDisplay();
+    drawSourceDisplay(false);
     c.getContext('2d').drawImage($('sourceCanvas'), 0, 0, tw, th);
     f.thumb = c;
     state.activeMaskId = prevMask;
@@ -407,6 +427,29 @@
     renderGrid();
   }
 
+  function toggleMaskVisibility(id) {
+    const mask = state.masks.find((item) => item.id === id);
+    if (!mask || state.baking || state.extracting) return;
+    mask.visible = mask.visible === false;
+    state.editRevision++;
+    rebuildThumbnailsAndSource(mask.start, mask.end);
+  }
+
+  function setMaskRange(id, start, end) {
+    const mask = state.masks.find((item) => item.id === id);
+    if (!mask || state.baking || state.extracting || !Number.isFinite(start) || !Number.isFinite(end)) return;
+    const last = Math.max(0, state.frames.length - 1);
+    const nextStart = clamp(start, 0, last);
+    const nextEnd = clamp(end, nextStart, last);
+    const { start: oldStart, end: oldEnd } = mask;
+    if (nextStart === oldStart && nextEnd === oldEnd) return;
+    mask.start = nextStart;
+    mask.end = nextEnd;
+    state.editRevision++;
+    updateMaskBarUI();
+    rebuildThumbnailsAndSource(Math.min(oldStart, nextStart), Math.max(oldEnd, nextEnd));
+  }
+
   function insertNewMask() {
     if (state.baking || state.extracting || (!state.source && !state.frames.length)) return;
     const nf = Math.max(1, state.frames.length || 1);
@@ -416,6 +459,7 @@
       name: `Mask ${maskSeq - 1}`,
       start: startIdx,
       end: nf - 1,
+      visible: true,
       canvas: createWhiteLayer(state.sourceW, state.sourceH),
     };
     state.masks.push(m);
@@ -525,6 +569,7 @@
     srcScreen.addEventListener('contextmenu', (e) => e.preventDefault());
     srcScreen.addEventListener('pointerdown', (e) => {
       if (state.baking || state.extracting || (!state.source && !getActiveMask())) return;
+      if (getActiveMask()?.visible === false) return;
       if (!state.frames.length && !state.singleColorImg && !getActiveMask()) return;
       if (state.videoCrop || app.editorTimeline) {
         const bounds = $('sourceCanvas').getBoundingClientRect();
@@ -603,29 +648,17 @@
     };
     $('maskStart').onchange = () => {
       const m = getActiveMask();
-      if (!m || state.baking) return;
-      const nf = Math.max(1, state.frames.length || 1),
-        oldLo = m.start,
-        oldHi = m.end;
-      m.start = clamp(Math.round(Number($('maskStart').value)) - 1, 0, nf - 1);
-      if (m.end < m.start) m.end = m.start;
-      state.editRevision++;
+      if (!m) return;
+      const start = Math.round(Number($('maskStart').value)) - 1;
+      setMaskRange(m.id, start, Math.max(start, m.end));
       updateMaskBarUI();
-      rebuildThumbnailsAndSource(Math.min(oldLo, m.start), Math.max(oldHi, m.end));
-      drawSourceDisplay();
     };
     $('maskEnd').onchange = () => {
       const m = getActiveMask();
-      if (!m || state.baking) return;
-      const nf = Math.max(1, state.frames.length || 1),
-        oldLo = m.start,
-        oldHi = m.end;
-      m.end = clamp(Math.round(Number($('maskEnd').value)) - 1, 0, nf - 1);
-      if (m.start > m.end) m.start = m.end;
-      state.editRevision++;
+      if (!m) return;
+      const end = Math.round(Number($('maskEnd').value)) - 1;
+      setMaskRange(m.id, Math.min(m.start, end), end);
       updateMaskBarUI();
-      rebuildThumbnailsAndSource(Math.min(oldLo, m.start), Math.max(oldHi, m.end));
-      drawSourceDisplay();
     };
     $('deleteMask').onclick = () => {
       const m = getActiveMask();
@@ -649,6 +682,8 @@
   app.masks = {
     bindMaskControls,
     selectMask,
+    toggleMaskVisibility,
+    setMaskRange,
     reframeLayer,
     ensureDefaultMask,
     getActiveMask,

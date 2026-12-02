@@ -54,6 +54,9 @@ const SwarmBaker = (() => {
     maxTravel: 12,
     motionSampleCount: 7,
     complexityBias: 1,
+    lumaWeight: 0,
+    chromaWeight: 0,
+    priorityOpacity: 0.6,
     multiPass: true,
     voronoiPasses: 5,
     zSort: true,
@@ -90,6 +93,7 @@ const SwarmBaker = (() => {
     singlePaintCanvas: null,
     masks: [],
     priorityModifiers: [],
+    showPriorityOverlay: false,
     activeMaskId: null,
     editRevision: 0,
 

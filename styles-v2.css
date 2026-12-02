@@ -210,18 +210,81 @@
   z-index: 3;
   display: flex;
   align-items: center;
-  padding: 0 8px;
+  gap: 4px;
+  padding: 0 6px;
   border: 0;
   border-radius: 0;
   border-right: 1px solid var(--border);
   background: #212632;
-  text-align: left;
   color: var(--muted);
   font-size: 12px;
 }
 
+.editor-track-name {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.editor-track-name[aria-pressed='true'],
 .editor-track-label[aria-pressed='true'] {
   color: var(--accent);
+}
+
+.editor-vis-btn {
+  flex: 0 0 22px;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: #171b23;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1;
+  position: relative;
+}
+
+.editor-vis-btn::before,
+.editor-vis-btn::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+}
+
+.editor-vis-btn::before {
+  width: 12px;
+  height: 7px;
+  border: 1px solid currentColor;
+  border-radius: 70% 70%;
+}
+
+.editor-vis-btn::after {
+  width: 13px;
+  height: 1px;
+  background: currentColor;
+  transform: translate(-50%, -50%) rotate(-42deg);
+}
+
+.editor-vis-btn[aria-pressed='true']::after {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+}
+
+.editor-vis-btn[aria-pressed='true'] {
+  color: var(--accent);
+  border-color: #4a6b65;
 }
 
 .editor-ruler-body,
@@ -275,7 +338,8 @@
 }
 
 .editor-keyframe,
-.editor-mask-span {
+.editor-mask-span,
+.editor-priority-span {
   position: absolute;
   top: 4px;
   bottom: 4px;
@@ -331,10 +395,66 @@
   border-color: #626f9c;
 }
 
-.editor-mask-span[aria-pressed='true'] {
+.editor-mask-span.is-active {
   color: #fff;
   border-color: #c3ccff;
   background: #3b4873;
+}
+
+.editor-mask-select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  min-width: 0;
+  padding: 0 13px;
+  text-align: left;
+  overflow: hidden;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: inherit;
+}
+
+.editor-priority-span {
+  align-items: center;
+  padding: 0 8px;
+  background: linear-gradient(90deg, #173b4d, #2d6a4f 45%, #8c5a1b 80%, #8a2be2);
+  color: #f3f7fa;
+  border-color: #6b8e78;
+}
+
+.editor-priority-span[aria-pressed='true'] {
+  border-color: var(--playhead);
+  color: #fff;
+}
+
+.is-hidden-layer {
+  opacity: 0.38;
+}
+
+.editor-mask-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 11px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  cursor: ew-resize;
+  background: rgba(255, 255, 255, 0.16);
+  touch-action: none;
+}
+
+.editor-mask-handle:hover {
+  background: var(--playhead);
+}
+
+.editor-mask-handle-left {
+  left: 0;
+}
+
+.editor-mask-handle-right {
+  right: 0;
 }
 
 .editor-playhead {

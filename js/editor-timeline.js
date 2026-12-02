@@ -7,7 +7,8 @@
   const { $, clamp } = app.util;
   let renderedFrames, trackSignature, rulerDuration, displayedAspect;
   let frameButtons = [],
-    maskButtons = [];
+    maskButtons = [],
+    priorityTrack;
   let paintFrame;
 
   function timeLabel(seconds) {
@@ -100,19 +101,40 @@
     renderTracks();
   }
 
-  function createTrack(label, action, videoTrack = false) {
+  function togglePriority() {
+    if (state.baking || state.extracting || !state.source) return;
+    state.showPriorityOverlay = !state.showPriorityOverlay;
+    if (state.showPriorityOverlay) app.images.prepare(state.selected, false);
+    app.masks.drawSourceDisplay();
+    renderTracks();
+  }
+
+  function createTrack(label, action, videoTrack = false, toggleVisibility = null) {
     const row = document.createElement('div');
     row.className = 'editor-track' + (videoTrack ? ' editor-video-track' : '');
+    const header = document.createElement('div');
+    header.className = 'editor-track-label';
+    let visibility;
+    if (toggleVisibility) {
+      visibility = document.createElement('button');
+      visibility.type = 'button';
+      visibility.className = 'editor-vis-btn';
+      visibility.setAttribute('aria-label', `${label} visibility`);
+      visibility.title = `Toggle ${label.toLowerCase()} visibility`;
+      visibility.onclick = toggleVisibility;
+      header.append(visibility);
+    }
     const heading = document.createElement('button');
     heading.type = 'button';
-    heading.className = 'editor-track-label';
+    heading.className = 'editor-track-name';
     heading.textContent = label;
     heading.onclick = action;
+    header.append(heading);
     const body = document.createElement('div');
     body.className = 'editor-track-body';
-    row.append(heading, body);
+    row.append(header, body);
     $('frameGrid').append(row);
-    return { heading, body };
+    return { heading, visibility, body };
   }
 
   function createSpan(className, label, start, end, action) {
@@ -128,11 +150,70 @@
     return button;
   }
 
+  function attachMaskHandle(handle, side, mask, body, update, position) {
+    let drag;
+    const last = state.frames.length - 1;
+    const isStart = side === 'start';
+    function rangeAt(boundary) {
+      return isStart
+        ? [Math.min(boundary, mask.end), mask.end]
+        : [mask.start, Math.max(mask.start, boundary - 1)];
+    }
+    function move(event) {
+      if (drag?.id !== event.pointerId) return;
+      const rect = body.getBoundingClientRect();
+      const fraction = clamp((event.clientX - rect.left) / Math.max(1, rect.width), 0, 1);
+      let boundary = isStart ? 0 : 1;
+      for (let i = boundary + 1; i <= last + Number(!isStart); i++) {
+        if (Math.abs(position(i) - fraction) < Math.abs(position(boundary) - fraction)) boundary = i;
+      }
+      drag.range = rangeAt(boundary);
+      update(...drag.range);
+      if (state.activeMaskId === mask.id) {
+        $('maskStart').value = drag.range[0] + 1;
+        $('maskEnd').value = drag.range[1] + 1;
+      }
+    }
+    function finish(event, apply) {
+      if (drag?.id !== event.pointerId) return;
+      if (apply) move(event);
+      const { range } = drag;
+      drag = null;
+      if (apply) app.masks.setMaskRange(mask.id, ...range);
+      else update(mask.start, mask.end);
+      app.masks.updateMaskBarUI();
+    }
+    handle.onpointerdown = (event) => {
+      if (drag || state.baking || state.extracting || event.button !== 0) return;
+      event.preventDefault();
+      state.clipPlaying = false;
+      app.timeline.updateClipUI();
+      handle.setPointerCapture(event.pointerId);
+      drag = { id: event.pointerId, range: [mask.start, mask.end] };
+    };
+    handle.onpointermove = move;
+    handle.onpointerup = (event) => finish(event, true);
+    handle.onpointercancel = handle.onlostpointercapture = (event) => finish(event, false);
+    handle.onkeydown = (event) => {
+      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+      event.preventDefault();
+      const step = event.key === 'ArrowLeft' ? -1 : 1;
+      const boundary = clamp(
+        (isStart ? mask.start : mask.end + 1) + step,
+        isStart ? 0 : 1,
+        last + Number(!isStart),
+      );
+      app.masks.setMaskRange(mask.id, ...rangeAt(boundary));
+      document.querySelector(`[data-mask-edge="${mask.id}-${side}"]`)?.focus();
+    };
+  }
+
   function rebuildTracks(frames, masks) {
     $('frameGrid').replaceChildren();
     $('trackSheet').style.setProperty('--keyframe-count', Math.max(1, frames.length));
     frameButtons = [];
     maskButtons = [];
+    priorityTrack = null;
     if (!frames.length && !state.singleColorImg) return;
     const label = frames.length ? (state.videoFile ? 'Source video' : 'Particle clip') : 'Source image';
     const track = createTrack(label, () => chooseSource(state.selected), true);
@@ -155,20 +236,49 @@
       track.body.append(button);
       frameButtons = [button];
     }
+    if (state.source || state.singleColorImg || frames[0]?.imgColor) {
+      const { heading, visibility, body } = createTrack(
+        'Base priority',
+        togglePriority,
+        false,
+        togglePriority,
+      );
+      const span = createSpan('editor-priority-span', 'Heatmap', 0, 1, togglePriority);
+      body.append(span);
+      priorityTrack = { heading, visibility, span };
+    }
     for (const mask of masks) {
       const select = () => app.masks.selectMask(mask.id);
-      const { heading, body } = createTrack(mask.name, select);
-      const label = frames.length ? `F${mask.start + 1}–F${mask.end + 1}` : 'Image';
-      const span = createSpan(
-        'editor-mask-span',
-        label,
-        position(mask.start),
-        position(mask.end + 1),
-        select,
+      const { heading, visibility, body } = createTrack(mask.name, select, false, () =>
+        app.masks.toggleMaskVisibility(mask.id),
       );
-      span.title = `${mask.name} · ${label}`;
+      const span = document.createElement('div');
+      span.className = 'editor-mask-span';
+      const selectSpan = document.createElement('button');
+      selectSpan.type = 'button';
+      selectSpan.className = 'editor-mask-select';
+      selectSpan.onclick = select;
+      span.append(selectSpan);
+      function update(start, end) {
+        span.style.left = 100 * position(start) + '%';
+        span.style.width = 100 * (position(end + 1) - position(start)) + '%';
+        selectSpan.textContent = frames.length ? `F${start + 1}–F${end + 1}` : 'Image';
+        selectSpan.title = `${mask.name} · ${selectSpan.textContent}`;
+      }
+      if (frames.length > 1) {
+        for (const side of ['start', 'end']) {
+          const handle = document.createElement('button');
+          handle.type = 'button';
+          handle.className = `editor-mask-handle editor-mask-handle-${side === 'start' ? 'left' : 'right'}`;
+          handle.dataset.maskEdge = `${mask.id}-${side}`;
+          handle.setAttribute('aria-label', `Trim ${mask.name} ${side}`);
+          span.append(handle);
+          attachMaskHandle(handle, side, mask, body, update, position);
+        }
+      }
+      update(mask.start, mask.end);
       body.append(span);
-      maskButtons.push({ heading, span, id: mask.id });
+      maskButtons.push({ heading, visibility, span, selectSpan, id: mask.id });
     }
   }
 
@@ -189,9 +299,19 @@
     frameButtons.forEach((button, i) =>
       button.setAttribute('aria-pressed', i === state.selected && !state.activeMaskId),
     );
-    for (const { heading, span, id } of maskButtons) {
-      heading.setAttribute('aria-pressed', id === state.activeMaskId);
-      span.setAttribute('aria-pressed', id === state.activeMaskId);
+    if (priorityTrack) {
+      for (const button of [priorityTrack.heading, priorityTrack.visibility, priorityTrack.span])
+        button.setAttribute('aria-pressed', state.showPriorityOverlay);
+      priorityTrack.span.classList.toggle('is-hidden-layer', !state.showPriorityOverlay);
+    }
+    for (const { heading, visibility, span, selectSpan, id } of maskButtons) {
+      const active = id === state.activeMaskId;
+      const visible = masks.find((mask) => mask.id === id)?.visible !== false;
+      heading.setAttribute('aria-pressed', active);
+      selectSpan.setAttribute('aria-pressed', active);
+      visibility.setAttribute('aria-pressed', visible);
+      span.classList.toggle('is-active', active);
+      span.classList.toggle('is-hidden-layer', !visible);
     }
     syncTransport();
   }
