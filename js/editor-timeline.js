@@ -1,4 +1,4 @@
-// V2 track presentation and synchronized source video.
+// V2 track presentation and source keyframe preview.
 
 'use strict';
 
@@ -8,7 +8,7 @@
   let renderedFrames, trackSignature, rulerDuration, displayedAspect;
   let frameButtons = [],
     maskButtons = [];
-  let loadedFile, sourceUrl, sourceReady, paintFrame;
+  let paintFrame;
 
   function timeLabel(seconds) {
     return seconds >= 60
@@ -17,7 +17,8 @@
   }
 
   function sourceTitle() {
-    if (state.videoFile) return paintFrame === state.frames[state.selected] ? 'Frame paint' : 'Source video';
+    if (state.videoFile)
+      return paintFrame === state.frames[state.selected] ? 'Frame paint' : 'Source keyframe';
     return state.source ? 'Source image' : 'Source unavailable';
   }
 
@@ -28,42 +29,12 @@
     const width = Math.min(100, (aspect * 900) / 16);
     for (const screen of [$('sourceScreen'), $('view').parentElement]) {
       screen.style.setProperty('--editor-content-width', width + '%');
-      screen.style.setProperty('--editor-source-aspect', aspect);
     }
   }
 
-  function syncSource() {
-    const original = $('originalVideo');
-    if (loadedFile !== state.videoFile) {
-      loadedFile = state.videoFile;
-      sourceReady = false;
-      if (sourceUrl) URL.revokeObjectURL(sourceUrl);
-      sourceUrl = loadedFile ? URL.createObjectURL(loadedFile) : null;
-      if (sourceUrl) original.src = sourceUrl;
-      else {
-        original.removeAttribute('src');
-        original.load();
-      }
-    }
-    const visible =
-      sourceReady && !!state.videoFile && !state.activeMaskId && paintFrame !== state.frames[state.selected];
-    $('originalWindow').hidden = !visible;
-    if (!visible) {
-      if (!original.paused) original.pause();
-      return;
-    }
-
-    const crop = state.videoCrop;
-    original.style.width = crop ? (100 * original.videoWidth) / crop.width + '%' : '100%';
-    original.style.height = crop ? (100 * original.videoHeight) / crop.height + '%' : '100%';
-    original.style.left = crop ? (-100 * crop.x) / crop.width + '%' : '0';
-    original.style.top = crop ? (-100 * crop.y) / crop.height + '%' : '0';
-    const playing = state.clipPlaying && !state.baking && !state.extracting;
-    const time = clamp(state.clipPosition, 0, Math.max(0, original.duration - 0.001));
-    if (!original.seeking && Math.abs(original.currentTime - time) > (playing ? 0.16 : 0.003))
-      original.currentTime = time;
-    if (playing && original.paused) original.play().catch(() => {});
-    if (!playing && !original.paused) original.pause();
+  function sourceSnapshot() {
+    const frame = state.frames[state.selected];
+    return frame !== paintFrame ? frame?.imgColor : null;
   }
 
   function syncMotion() {
@@ -75,7 +46,6 @@
 
   function syncTransport() {
     syncViewerSize();
-    syncSource();
     const sheet = $('trackSheet');
     const duration = app.timeline.clipDuration();
     const fraction = duration ? clamp(state.clipPosition / duration, 0, 1) : 0;
@@ -116,6 +86,7 @@
     paintFrame = null;
     state.activeMaskId = null;
     app.masks.updateMaskBarUI();
+    if (state.source) app.masks.drawSourceDisplay();
     renderTracks();
   }
 
@@ -205,6 +176,7 @@
     const frames = state.frames;
     const masks = state.masks;
     const signature = JSON.stringify([
+      app.timeline.clipDuration(),
       !!state.singleColorImg,
       masks.map((m) => [m.id, m.start, m.end]),
       frames.map((f) => [!!f.thumb, !!f.data, !!f.paint]),
@@ -224,26 +196,12 @@
     syncTransport();
   }
 
-  function bindControls() {
-    const original = $('originalVideo');
-    original.onloadeddata = () => {
-      sourceReady = true;
-      syncSource();
-    };
-    original.onseeked = syncSource;
-    original.onerror = () => {
-      sourceReady = false;
-      syncSource();
-    };
-    syncMotion();
-  }
-
   app.editorTimeline = {
-    bindControls,
     renderTracks,
     syncTransport,
     syncMotion,
     sourceTitle,
+    sourceSnapshot,
     beginFramePaint,
     leavePaint,
   };

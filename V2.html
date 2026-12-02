@@ -100,9 +100,6 @@
             <div class="previewhead"><b id="sourceTitle">Source video</b><small id="sourceDim">—</small></div>
             <div class="screen paintscreen editor-screen" id="sourceScreen">
               <canvas id="sourceCanvas" width="640" height="360"></canvas>
-              <div id="originalWindow" hidden>
-                <video id="originalVideo" muted playsinline preload="auto" aria-hidden="true"></video>
-              </div>
               <canvas class="overlay" id="brushOverlay" style="display: block"></canvas>
             </div>
           </section>
@@ -161,7 +158,15 @@
       <aside class="editor-inspector" aria-label="Stats and optimizer">
         <div class="editor-panel-head">
           <h2>Preview</h2>
-          <button id="play" class="toolbtn active" type="button" aria-pressed="true">Motion on</button>
+          <button
+            id="play"
+            class="toolbtn active"
+            type="button"
+            aria-pressed="true"
+            title="Animate the preview while the clip is paused"
+          >
+            Motion on
+          </button>
         </div>
         <div class="metrics">
           <div class="metric">

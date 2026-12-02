@@ -113,24 +113,12 @@
   width: var(--editor-content-width, 100%);
 }
 
-.editor-v2 .editor-screen .overlay,
-#originalWindow {
+.editor-v2 .editor-screen .overlay {
   position: absolute;
   inset: 50% auto auto 50%;
   transform: translate(-50%, -50%);
   height: auto;
   pointer-events: none;
-}
-
-#originalWindow {
-  width: var(--editor-content-width, 100%);
-  aspect-ratio: var(--editor-source-aspect, 1.77778);
-  overflow: hidden;
-}
-
-#originalVideo {
-  position: absolute;
-  max-width: none;
 }
 
 .editor-viewer .paintbar {

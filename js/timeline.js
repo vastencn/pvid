@@ -11,6 +11,7 @@
 
   function clearClip(resetMasks = false) {
     state.intervalCache = null;
+    state.playbackAsset = null;
     state.bakedGroups = cfg.updateGroups;
     state.bakedMaxGroups = cfg.maxUpdateGroups;
     state.motionExtractedCount = -1;
@@ -39,6 +40,8 @@
   }
 
   function clipDuration() {
+    const asset = state.playbackAsset;
+    if (asset?.interval) return (asset.frames.length * asset.interval) / 1000;
     if (app.editorTimeline && state.videoDuration) return state.videoDuration;
     return (state.frames.length * state.clipInterval) / 1000;
   }
@@ -52,6 +55,7 @@
   function updateClipUI() {
     const multi = state.frames.length > 0;
     const seekable = multi && (app.editorTimeline || state.frames.every((f) => f.data));
+    const playable = app.editorTimeline ? !!state.playbackAsset : seekable && state.frames.length >= 2;
     $('bake').textContent = multi
       ? state.grayMode
         ? 'Bake all (Grayscale)'
@@ -63,8 +67,9 @@
     $('clipSeek').max = clipDuration() || 1;
     $('clipSeek').disabled = state.baking || state.extracting || !seekable;
     $('clipPlay').textContent = state.clipPlaying ? 'Pause clip' : 'Play clip';
-    $('clipPlay').disabled =
-      state.baking || state.extracting || !seekable || (!app.editorTimeline && state.frames.length < 2);
+    $('clipPlay').disabled = state.baking || state.extracting || !playable;
+    if (app.editorTimeline)
+      $('clipPlay').title = playable ? 'Play the baked SWM animation' : 'Bake all frames to play';
     $('clipReset').disabled = state.baking || state.extracting || !multi;
     $('loopClip').disabled = $('clipPlay').disabled;
     $('cropVideo').disabled = state.baking || state.extracting || !state.videoFile;
@@ -77,6 +82,7 @@
     state.selected = i;
     state.clipPosition = position;
     state.previewPair = null;
+    if (app.editorTimeline) state.time = 0;
     const f = state.frames[i];
     f.img = app.images.activeFrameImg(f);
     state.source = f.img;
@@ -90,10 +96,8 @@
       state.records = f.data.slice();
       state.backend.upload(state.records);
       state.hasFit = true;
-      if (state.frames.length > 1 && state.frames.every((x) => x.data)) {
-        const q = Math.min(i, state.frames.length - 1);
-        if (q < state.frames.length - 1) state.previewPair = { ...app.stagger.intervalPair(q), mix: 0 };
-      }
+      if (state.playbackAsset || (!app.editorTimeline && state.frames.every((frame) => frame.data)))
+        state.previewPair = pairAt(i, 0);
     } else app.candidates.initQuick();
     state.fitError = f.error;
     state.dirty = true;
@@ -102,12 +106,26 @@
     updateClipUI();
   }
 
+  function pairAt(i, mix) {
+    const playback = state.playbackAsset || state;
+    if (i < playback.frames.length - 1) return { ...app.stagger.intervalPair(i, playback), mix };
+    const records = playback.frames[i].data;
+    return { a: records, b: records, mix: 0 };
+  }
+
+  function capturePlayback() {
+    if (app.editorTimeline && state.frames.every((frame) => frame.data)) {
+      const bytes = app.swm.encode(state.grayMode);
+      state.playbackAsset = app.swm.read(bytes.buffer);
+    }
+  }
+
   function applyTimeline() {
     if (!state.frames.length) return;
-    const q = (state.clipPosition * 1000) / state.clipInterval,
-      i = Math.min(state.frames.length - 1, Math.floor(q)),
-      j = Math.min(i + 1, state.frames.length - 1);
-    if (state.frames.some((f) => !f.data)) {
+    const interval = state.playbackAsset?.interval || state.clipInterval;
+    const q = (state.clipPosition * 1000) / interval;
+    const i = Math.min(state.frames.length - 1, Math.floor(q));
+    if (app.editorTimeline ? !state.playbackAsset : state.frames.some((f) => !f.data)) {
       if (!app.editorTimeline) return;
       if (i !== state.selected) {
         selectFrame(i, state.clipPosition, true);
@@ -116,23 +134,20 @@
       syncTimelinePosition();
       return;
     }
-    state.previewPair =
-      i === j
-        ? { a: state.frames[i].data, b: state.frames[i].data, mix: 0 }
-        : { ...app.stagger.intervalPair(i), mix: q - i };
+    state.previewPair = pairAt(i, q - i);
     if (i !== state.selected) {
       state.selected = i;
       const f = state.frames[i];
       state.source = app.images.activeFrameImg(f);
       state.records = f.data.slice();
       state.fitError = f.error;
-      if (!state.activeMaskId && f.thumb) {
+      if (app.editorTimeline && state.source) app.masks.drawSourceDisplay();
+      else if (!state.activeMaskId && f.thumb) {
         const c = $('sourceCanvas');
         c.width = f.thumb.width;
         c.height = f.thumb.height;
         c.getContext('2d').drawImage(f.thumb, 0, 0);
       }
-      if (state.activeMaskId && app.editorTimeline) app.masks.drawSourceDisplay();
       app.masks.renderGrid();
       app.controls.metrics();
     }
@@ -154,6 +169,7 @@
     state.bakedGroups = Math.min(clamp(cfg.updateGroups, 3, 31), cap);
     state.bakedMaxGroups = Math.min(clamp(Math.max(cfg.updateGroups, cfg.maxUpdateGroups), 3, 31), cap);
     state.intervalCache = null;
+    state.playbackAsset = null;
     state.batch = true;
     state.stop = false;
     state.motionRejected =
@@ -202,6 +218,7 @@
           `Baked ${completed}/${state.frames.length} (${state.grayMode ? 'gray' : 'color'}, ${state.masks.length} mask(s) preserved)`;
         if (state.stop) break;
       }
+      if (!state.stop) capturePlayback();
       app.controls.status(
         `${state.grayMode ? '[GRAY]' : '[COLOR]'} ${state.stop ? 'Stopped' : 'Bake complete'} · ${completed}/${state.frames.length} snapshots · stagger ${state.bakedGroups}–${state.bakedMaxGroups}f · ${state.motionFlowTracked} flow-tracked · ${state.motionRejected} rejected / ${state.motionChecked} moving`,
       );
@@ -211,7 +228,7 @@
       state.temporalAnchor = null;
       state.batch = false;
       app.controls.setBusy(false);
-      selectFrame(Math.max(0, completed - 1));
+      selectFrame(state.playbackAsset ? 0 : Math.max(0, completed - 1));
       app.masks.renderGrid();
       updateClipUI();
     }
@@ -235,6 +252,7 @@
       return;
     }
     state.intervalCache = null;
+    state.playbackAsset = null;
     const first = state.selected;
     if (!state.frames[first].data || (first && !state.frames[first - 1].data)) {
       app.controls.status('Bake all frames before refining the clip.');
@@ -275,6 +293,7 @@
         completed = i;
         app.masks.renderGrid();
       }
+      if (!state.stop) capturePlayback();
       app.controls.status(
         `${state.grayMode ? '[GRAY]' : '[COLOR]'} ${state.stop ? 'Stopped' : 'Refine complete'} · stagger ${state.bakedGroups}–${state.bakedMaxGroups}f · ${state.motionFlowTracked} flow-tracked · ${state.motionRejected} rejected`,
       );

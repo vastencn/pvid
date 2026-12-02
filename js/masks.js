@@ -168,6 +168,11 @@
       sc.restore();
       return;
     }
+    const snapshot = app.editorTimeline?.sourceSnapshot();
+    if (snapshot) {
+      sc.drawImage(snapshot, 0, 0, sw, sh);
+      return;
+    }
     if (!state.source || !state.foreground) return;
     const w = state.refW,
       h = state.refH,

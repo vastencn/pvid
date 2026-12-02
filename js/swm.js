@@ -90,7 +90,7 @@
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
-  function decode(buffer) {
+  function read(buffer) {
     const a = new Uint8Array(buffer),
       v = new DataView(buffer);
     const magic = String.fromCharCode(...a.subarray(0, 4)),
@@ -188,23 +188,6 @@
         throw Error('Invalid ' + k);
       next[k] = k === 'blurRadius' ? 0 : val;
     }
-    app.timeline.clearClip(true);
-    state.singleColorImg = state.singleGrayImg = state.singlePaintCanvas = null;
-    state.bakedGroups = v3 || v4 ? groups : 1;
-    state.bakedMaxGroups = v3 || v4 ? maxGroups : 1;
-    next.updateGroups = clamp(state.bakedGroups, 3, 31);
-    next.maxUpdateGroups = clamp(Math.max(next.updateGroups, state.bakedMaxGroups), 3, 31);
-    state.budgetBaseBlobs = n;
-    Object.assign(cfg, next);
-    state.source = null;
-    state.sourceW = w;
-    state.sourceH = h;
-    state.sourcePixels = null;
-    state.reference = null;
-    state.weights = null;
-    state.importance = null;
-    state.bestResidual = null;
-    state.importedDims = { h: rh, bw: rw, bh: rh };
     let off = 96;
     const decoded = [],
       decodedFlags = [];
@@ -262,20 +245,57 @@
       decoded.push(data);
       decodedFlags.push(flags);
     }
-    state.records = decoded[0].slice();
+    const frames = decoded.map((data, i) => ({
+      at: (i * dt) / 1000,
+      img: null,
+      imgColor: null,
+      imgGray: null,
+      paint: null,
+      data,
+      flags: decodedFlags[i],
+      error: null,
+    }));
+    return {
+      frames,
+      interval: dt,
+      gray,
+      config: next,
+      width: w,
+      height: h,
+      renderHeight: rh,
+      bakedGroups: v3 || v4 ? groups : 1,
+      bakedMaxGroups: v3 || v4 ? maxGroups : 1,
+      intervalCache: null,
+    };
+  }
+
+  function decode(buffer) {
+    const asset = read(buffer);
+    const { frames, interval, gray, width: w, height: h, renderHeight: rh } = asset;
+    const nf = frames.length;
+    app.timeline.clearClip(true);
+    state.singleColorImg = state.singleGrayImg = state.singlePaintCanvas = null;
+    state.bakedGroups = asset.bakedGroups;
+    state.bakedMaxGroups = asset.bakedMaxGroups;
+    Object.assign(cfg, asset.config, {
+      updateGroups: clamp(state.bakedGroups, 3, 31),
+      maxUpdateGroups: clamp(state.bakedMaxGroups, 3, 31),
+    });
+    state.budgetBaseBlobs = asset.config.count;
+    state.source = null;
+    state.sourceW = w;
+    state.sourceH = h;
+    state.sourcePixels = null;
+    state.reference = null;
+    state.weights = null;
+    state.importance = null;
+    state.bestResidual = null;
+    state.importedDims = { h: rh, bw: asset.config.renderW, bh: rh };
+    state.records = frames[0].data.slice();
     if (nf > 1) {
-      state.clipInterval = dt;
-      state.frames = decoded.map((data, i) => ({
-        at: (i * dt) / 1000,
-        img: null,
-        imgColor: null,
-        imgGray: null,
-        paint: null,
-        data,
-        flags: decodedFlags[i],
-        error: null,
-      }));
-      state.records = state.frames[0].data.slice();
+      state.clipInterval = interval;
+      state.frames = frames;
+      if (app.editorTimeline) state.playbackAsset = asset;
       app.timeline.updateClipUI();
     }
     state.grayMode = gray;
@@ -314,5 +334,6 @@
     encode,
     download,
     decode,
+    read,
   };
 })(SwarmBaker);

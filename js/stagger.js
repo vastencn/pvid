@@ -99,26 +99,27 @@
 
   const q12 = (v) => Math.round((Math.round((clamp(v, 0, 65535) * 4095) / 65535) * 65535) / 4095);
 
-  function intervalPair(i) {
-    if (state.intervalCache?.i === i) return state.intervalCache;
-    const n = state.frames[0].data.length / 4,
-      nf = state.frames.length,
+  function intervalPair(i, playback = state) {
+    if (playback.intervalCache?.i === i) return playback.intervalCache;
+    const { frames, bakedGroups, bakedMaxGroups } = playback;
+    const n = frames[0].data.length / 4,
+      nf = frames.length,
       a = new Uint32Array(n * 4),
       b = new Uint32Array(n * 4);
     a.phase = new Uint8Array(n * 2);
     for (let id = 0; id < n; id++) {
       const k = id * 4;
       let end = i + 1;
-      while (end < nf && !scheduled(id, end, state.bakedGroups, state.bakedMaxGroups, nf, n)) end++;
+      while (end < nf && !scheduled(id, end, bakedGroups, bakedMaxGroups, nf, n)) end++;
       if (end >= nf) {
-        a.set(state.frames[i].data.subarray(k, k + 4), k);
+        a.set(frames[i].data.subarray(k, k + 4), k);
         b.set(a.subarray(k, k + 4), k);
         a.phase[id * 2 + 1] = 1;
         continue;
       }
-      const start = startOfTarget(id, end, state.bakedGroups, state.bakedMaxGroups, nf, n);
-      const origin = state.frames[start].data,
-        target = state.frames[end].data,
+      const start = startOfTarget(id, end, bakedGroups, bakedMaxGroups, nf, n);
+      const origin = frames[start].data,
+        target = frames[end].data,
         span = end - start;
       if (i < start) {
         a.set(origin.subarray(k, k + 4), k);
@@ -128,10 +129,10 @@
         a.set(origin.subarray(k, k + 4), k);
         b.set(target.subarray(k, k + 4), k);
         a.phase[id * 2] = i - start;
-        a.phase[id * 2 + 1] = span + (state.frames[end].flags?.[id] === 1 ? 32 : 0);
+        a.phase[id * 2 + 1] = span + (frames[end].flags?.[id] === 1 ? 32 : 0);
       }
     }
-    return (state.intervalCache = { i, a, b });
+    return (playback.intervalCache = { i, a, b });
   }
 
   function phaseAt(a, id, m) {

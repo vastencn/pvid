@@ -12,7 +12,6 @@
   app.controls.initializeControls();
   app.masks.bindMaskControls();
   app.crop.bindControls();
-  app.editorTimeline?.bindControls();
 
   $('openImage').onclick = () => $('imageFile').click();
 
@@ -146,6 +145,7 @@
 
   $('clipPlay').onclick = () => {
     if ($('clipPlay').disabled) return;
+    if (app.editorTimeline) state.time = 0;
     if (state.clipPlaying) {
       state.clipPlaying = false;
     } else {
@@ -168,6 +168,7 @@
 
   $('clipSeek').oninput = (e) => {
     state.clipPlaying = false;
+    if (app.editorTimeline) state.time = 0;
     state.clipPosition = Number(e.target.value);
     app.timeline.applyTimeline();
     app.timeline.updateClipUI();

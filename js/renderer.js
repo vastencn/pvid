@@ -46,7 +46,7 @@ float priority=(float(id)+.5)/float(max(uCount*(1+uInner+uOuter),1));gl_Position
     return { w, h, bw: state.importedDims ? state.importedDims.bw : bw, bh };
   }
 
-  function pointUniforms(t, d, range, count) {
+  function pointUniforms(t, d, range, count, cfg = state.cfg, gray = state.grayMode) {
     return {
       uCount: count,
       uInner: cfg.inner,
@@ -70,7 +70,7 @@ float priority=(float(id)+.5)/float(max(uCount*(1+uInner+uOuter),1));gl_Position
       uMode: cfg.motion,
       uArms: cfg.arms,
       uShape: cfg.shape,
-      uGray: state.grayMode ? 1 : 0,
+      uGray: gray ? 1 : 0,
     };
   }
 
@@ -206,7 +206,7 @@ float priority=(float(id)+.5)/float(max(uCount*(1+uInner+uOuter),1));gl_Position
       gl.bindFramebuffer(gl.FRAMEBUFFER, o ? o.f : null);
       gl.viewport(0, 0, o ? o.w : this.canvas.width, o ? o.h : this.canvas.height);
     }
-    render(records, t, d, direct = false) {
+    render(records, t, d, direct = false, asset = null) {
       if (!direct) this.setup(d);
       const gl = this.gl,
         p = this.point,
@@ -235,9 +235,9 @@ float priority=(float(id)+.5)/float(max(uCount*(1+uInner+uOuter),1));gl_Position
       gl.bindTexture(gl.TEXTURE_2D, this.slots[this.b].tex);
       gl.uniform1i(this.loc(p, 'uA'), 0);
       gl.uniform1i(this.loc(p, 'uB'), 1);
-      const u = pointUniforms(t, d, this.range, records.length / 4);
+      const settings = asset?.config ?? cfg;
+      const u = pointUniforms(t, d, this.range, records.length / 4, settings, asset?.gray);
       u.uMix = this.mix;
-      u.uGray = state.grayMode ? 1 : 0;
       for (const [k, v] of Object.entries(u)) {
         const l = this.loc(p, k);
         if (Array.isArray(v)) gl.uniform2fv(l, v);
@@ -246,7 +246,7 @@ float priority=(float(id)+.5)/float(max(uCount*(1+uInner+uOuter),1));gl_Position
           gl.uniform1i(l, v);
         else gl.uniform1f(l, v);
       }
-      gl.drawArrays(gl.POINTS, 0, (records.length / 4) * (1 + cfg.inner + cfg.outer));
+      gl.drawArrays(gl.POINTS, 0, (records.length / 4) * (1 + settings.inner + settings.outer));
       if (!direct) this.output = o;
       return o;
     }
@@ -350,10 +350,11 @@ float priority=(float(id)+.5)/float(max(uCount*(1+uInner+uOuter),1));gl_Position
     pair(a, b, m) {
       setPair(this, a, b, m);
     }
-    render(records, t, d, direct = false) {
+    render(records, t, d, direct = false, asset = null) {
       if (!direct) this.setup(d);
+      const settings = asset?.config ?? cfg;
       const T = this.T,
-        total = (records.length / 4) * (1 + cfg.inner + cfg.outer);
+        total = (records.length / 4) * (1 + settings.inner + settings.outer);
       if (total !== this.total) {
         this.pg.dispose();
         this.pg = new T.BufferGeometry();
@@ -361,10 +362,11 @@ float priority=(float(id)+.5)/float(max(uCount*(1+uInner+uOuter),1));gl_Position
         this.points.geometry = this.pg;
         this.total = total;
       }
-      for (const [k, v] of Object.entries(pointUniforms(t, d, this.range, records.length / 4)))
+      for (const [k, v] of Object.entries(
+        pointUniforms(t, d, this.range, records.length / 4, settings, asset?.gray),
+      ))
         this.pu[k].value = v;
       this.pu.uMix.value = this.mix;
-      this.pu.uGray.value = state.grayMode ? 1 : 0;
       this.pu.uA.value = this.slots[this.a].tex;
       this.pu.uB.value = this.slots[this.b].tex;
       const o = direct ? null : this.targets[0];
@@ -436,9 +438,11 @@ float priority=(float(id)+.5)/float(max(uCount*(1+uInner+uOuter),1));gl_Position
     if (!state.backend) return;
     const d = previewDimensions();
     state.backend.resize(d.w, d.h);
-    if (state.previewPair && !state.baking)
-      state.backend.pair(state.previewPair.a, state.previewPair.b, state.previewPair.mix);
-    state.backend.render(state.records, t, d, true);
+    const pair = !state.baking && state.previewPair;
+    const asset = pair && state.playbackAsset;
+    if (pair) state.backend.pair(pair.a, pair.b, pair.mix);
+    const animationTime = asset ? state.clipPosition + (state.clipPlaying ? 0 : t) : t;
+    state.backend.render(asset ? pair.a : state.records, animationTime, d, true, asset);
     $('renderDim').textContent = `${d.w} × ${d.h} native · ${state.grayMode ? 'gray8' : 'rgb565'}`;
     drawCenters();
     state.dirty = false;
@@ -480,7 +484,7 @@ float priority=(float(id)+.5)/float(max(uCount*(1+uInner+uOuter),1));gl_Position
     }
     const delta = state.lastClock ? Math.max(0, (now - state.lastClock) / 1000) : 0;
     state.lastClock = now;
-    if (state.playing) state.time += Math.min(0.1, delta);
+    if (state.playing && !(state.playbackAsset && state.clipPlaying)) state.time += Math.min(0.1, delta);
     if (state.clipPlaying) {
       state.clipPosition += delta;
       const end = app.timeline.clipDuration();
