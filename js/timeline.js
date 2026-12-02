@@ -23,6 +23,7 @@
     state.videoDuration = 0;
     state.videoCrop = null;
     app.crop.syncPreview();
+    if (app.editorTimeline) $('clipInfo').textContent = 'No video loaded.';
     state.previewPair = null;
     state.temporalAnchor = null;
     if (resetMasks) {
@@ -42,6 +43,12 @@
     return (state.frames.length * state.clipInterval) / 1000;
   }
 
+  function syncTimelinePosition() {
+    $('clipSeek').value = state.clipPosition;
+    $('clipTime').textContent = state.clipPosition.toFixed(2) + ' / ' + clipDuration().toFixed(2) + ' s';
+    app.editorTimeline?.syncTransport();
+  }
+
   function updateClipUI() {
     const multi = state.frames.length > 0;
     const seekable = multi && (app.editorTimeline || state.frames.every((f) => f.data));
@@ -55,14 +62,13 @@
     $('clipBar').hidden = !multi && !app.editorTimeline;
     $('clipSeek').max = clipDuration() || 1;
     $('clipSeek').disabled = state.baking || state.extracting || !seekable;
-    $('clipSeek').value = state.clipPosition;
-    $('clipTime').textContent = state.clipPosition.toFixed(2) + ' / ' + clipDuration().toFixed(2) + ' s';
     $('clipPlay').textContent = state.clipPlaying ? 'Pause clip' : 'Play clip';
-    $('clipPlay').disabled = state.baking || state.extracting || !seekable || (!app.editorTimeline && state.frames.length < 2);
+    $('clipPlay').disabled =
+      state.baking || state.extracting || !seekable || (!app.editorTimeline && state.frames.length < 2);
     $('clipReset').disabled = state.baking || state.extracting || !multi;
     $('loopClip').disabled = $('clipPlay').disabled;
     $('cropVideo').disabled = state.baking || state.extracting || !state.videoFile;
-    app.editorTimeline?.syncTransport();
+    syncTimelinePosition();
   }
 
   function selectFrame(i, position = state.frames[i]?.at, keepPlaying = false) {
@@ -107,7 +113,7 @@
         selectFrame(i, state.clipPosition, true);
         app.masks.renderGrid();
       }
-      updateClipUI();
+      syncTimelinePosition();
       return;
     }
     state.previewPair =
@@ -130,9 +136,7 @@
       app.masks.renderGrid();
       app.controls.metrics();
     }
-    $('clipSeek').value = state.clipPosition;
-    $('clipTime').textContent = state.clipPosition.toFixed(2) + ' / ' + clipDuration().toFixed(2) + ' s';
-    app.editorTimeline?.syncTransport();
+    syncTimelinePosition();
     if (!state.clipPlaying) state.dirty = true;
   }
 

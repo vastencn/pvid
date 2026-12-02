@@ -180,7 +180,8 @@
       app.timeline.selectFrame(selected);
       app.masks.renderGrid();
       $('clipInfo').textContent =
-        `${file.name} · ${v.duration.toFixed(2)} s · ${state.frames.length} keyframes · ${state.masks.length} mask(s) active` +
+        `${file.name} · ${v.duration.toFixed(2)} s · ${state.frames.length} keyframes` +
+        (app.editorTimeline ? '' : ` · ${state.masks.length} mask(s) active`) +
         (isCropped ? ` · Crop ${region.width} × ${region.height}` : '');
       app.controls.status(
         `${state.frames.length} snapshots ready. Paint on Mask 1 / frames or click Bake all frames.`,

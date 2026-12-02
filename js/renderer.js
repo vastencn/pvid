@@ -414,7 +414,10 @@ float priority=(float(id)+.5)/float(max(uCount*(1+uInner+uOuter),1));gl_Position
   function previewDimensions() {
     const view = $('view');
     const aspect = state.sourceW / state.sourceH,
-      cssW = state.videoCrop || app.editorTimeline ? Math.max(1, view.clientWidth) : view.parentElement.clientWidth || 640,
+      cssW =
+        state.videoCrop || app.editorTimeline
+          ? Math.max(1, view.clientWidth)
+          : view.parentElement.clientWidth || 640,
       dpr = window.devicePixelRatio || 1;
     const max =
       previewLimit ||

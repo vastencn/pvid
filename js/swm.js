@@ -297,8 +297,10 @@
     ctx.font = '16px system-ui';
     ctx.textAlign = 'center';
     ctx.fillText('SWM asset — original image not stored', c.width / 2, c.height / 2);
-    if (app.editorTimeline) app.editorTimeline.renderTracks();
-    else $('frameGrid').replaceChildren();
+    if (app.editorTimeline) {
+      $('clipInfo').textContent = nf > 1 ? `SWM clip · ${nf} keyframes` : 'SWM image';
+      app.editorTimeline.renderTracks();
+    } else $('frameGrid').replaceChildren();
     $('maskBar').hidden = true;
     $('refine').disabled = true;
     $('bake').disabled = true;

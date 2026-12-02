@@ -72,7 +72,8 @@
     const m = app.masks.getActiveMask();
     $('sourceTitle').textContent = m
       ? `Editing ${m.name} (White = keep, Black = mask out)`
-      : app.editorTimeline?.sourceTitle() ?? `Source / prepared (${state.grayMode ? 'Grayscale 8-bit' : 'Color'})`;
+      : (app.editorTimeline?.sourceTitle() ??
+        `Source / prepared (${state.grayMode ? 'Grayscale 8-bit' : 'Color'})`);
     $('reconTitle').textContent =
       `${app.editorTimeline ? 'Particle video' : 'Reconstructed memory'} · ${state.grayMode ? 'grayscale bake' : 'color bake'}`;
     $('bytesLabel').textContent = state.grayMode ? 'Grayscale size (vs Color)' : 'Color size (vs Grayscale)';
@@ -264,8 +265,7 @@
     if (!v) {
       app.timeline.updateClipUI();
       updateStaggerBox();
-    }
-    app.editorTimeline?.syncTransport();
+    } else app.editorTimeline?.syncTransport();
   }
 
   function setSourceButtons() {

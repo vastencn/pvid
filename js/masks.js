@@ -414,11 +414,8 @@
       canvas: createWhiteLayer(state.sourceW, state.sourceH),
     };
     state.masks.push(m);
-    state.activeMaskId = m.id;
     state.editRevision++;
-    updateMaskBarUI();
-    drawSourceDisplay();
-    renderGrid();
+    selectMask(m.id);
     app.controls.status(
       `Inserted ${m.name} covering frames ${m.start + 1}–${m.end + 1}. Paint black on the white canvas or adjust Start/End.`,
     );

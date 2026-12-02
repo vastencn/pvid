@@ -26,6 +26,13 @@
   <body class="editor-v2">
     <main class="editor-workspace">
       <aside id="controls" aria-label="Settings">
+        <section class="editor-bake-actions" aria-label="Baking actions">
+          <div class="buttons">
+            <button class="primary" id="bake">Bake image</button>
+            <button id="refine">Refine</button>
+            <button id="stop" disabled>Stop</button>
+          </div>
+        </section>
         <section>
           <h2>Media</h2>
           <div id="drop">Drop an image or video here</div>
@@ -65,10 +72,6 @@
             <div id="staggerInfo">—</div>
             <button type="button" class="subtlebtn" id="matchBudgetBtn">Match 3-step byte budget</button>
           </div>
-          <div class="buttons" style="margin-top: 10px">
-            <button class="primary" id="bake">Bake image</button><button id="refine">Refine</button
-            ><button id="stop" disabled>Stop</button>
-          </div>
         </details>
         <details>
           <summary>Swarm construction</summary>
@@ -94,12 +97,12 @@
       <section class="editor-viewer" aria-label="Video previews">
         <div class="editor-monitors">
           <section class="editor-monitor" aria-label="Source preview">
-            <div class="previewhead">
-              <b id="sourceTitle">Source video</b><small id="sourceDim">—</small>
-            </div>
+            <div class="previewhead"><b id="sourceTitle">Source video</b><small id="sourceDim">—</small></div>
             <div class="screen paintscreen editor-screen" id="sourceScreen">
               <canvas id="sourceCanvas" width="640" height="360"></canvas>
-              <div id="originalWindow" hidden><video id="originalVideo" muted playsinline preload="auto" aria-hidden="true"></video></div>
+              <div id="originalWindow" hidden>
+                <video id="originalVideo" muted playsinline preload="auto" aria-hidden="true"></video>
+              </div>
               <canvas class="overlay" id="brushOverlay" style="display: block"></canvas>
             </div>
           </section>
@@ -113,78 +116,68 @@
             </div>
           </section>
         </div>
-            <div class="paintbar">
-              <button
-                type="button"
-                id="toolBrush"
-                class="toolbtn active"
-                title="Paint black to mask out details"
-              >
-                Brush (Black)
-              </button>
-              <button
-                type="button"
-                id="toolErase"
-                class="toolbtn"
-                title="Erase painted strokes on active Mask or Frame (or Right-Click drag)"
-              >
-                Eraser
-              </button>
-              <label
-                style="display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: #bed3ce"
-                >Size <input id="brushSize" type="range" min="2" max="140" value="26" /><span
-                  id="brushSizeVal"
-                  style="width: 26px"
-                  >26</span
-                ></label
-              >
-              <button type="button" id="clearLayer" title="Clear strokes on current Mask or Frame">
-                Clear strokes
-              </button>
-              <button type="button" id="addMaskTop">+ Add Mask</button>
-              <button type="button" id="cropVideo" class="toolbtn" aria-haspopup="dialog" disabled>
-                Crop
-              </button>
-              <small id="editTargetLabel" style="margin-left: auto; color: var(--accent); font-weight: 600"
-                >Editing: Frame 1</small
-              >
-            </div>
-            <div id="maskBar" class="maskbar" hidden>
-              <b id="maskNameLabel" style="color: var(--accent)">Mask 1</b>
-              <label>Start <input id="maskStart" type="number" min="1" max="1" value="1" /></label>
-              <label>End <input id="maskEnd" type="number" min="1" max="1" value="1" /></label>
-              <label
-                style="display: inline-flex; align-items: center; gap: 4px; cursor: pointer"
-                title="Faintly show frame underneath white mask while drawing"
-                ><input id="maskGhost" type="checkbox" checked /> Ghost ref</label
-              >
-              <button type="button" id="deleteMask" class="dangerbtn" style="margin-left: auto">
-                Delete mask
-              </button>
-            </div>
+        <div class="paintbar">
+          <button type="button" id="toolBrush" class="toolbtn active" title="Paint black to mask out details">
+            Brush (Black)
+          </button>
+          <button
+            type="button"
+            id="toolErase"
+            class="toolbtn"
+            title="Erase painted strokes on active Mask or Frame (or Right-Click drag)"
+          >
+            Eraser
+          </button>
+          <label style="display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: #bed3ce"
+            >Size <input id="brushSize" type="range" min="2" max="140" value="26" /><span
+              id="brushSizeVal"
+              style="width: 26px"
+              >26</span
+            ></label
+          >
+          <button type="button" id="clearLayer" title="Clear strokes on current Mask or Frame">
+            Clear strokes
+          </button>
+          <button type="button" id="addMaskTop">+ Add Mask</button>
+          <button type="button" id="cropVideo" class="toolbtn" aria-haspopup="dialog" disabled>Crop</button>
+          <small id="editTargetLabel" style="margin-left: auto; color: var(--accent); font-weight: 600"
+            >Editing: Frame 1</small
+          >
+        </div>
+        <div id="maskBar" class="maskbar" hidden>
+          <b id="maskNameLabel" style="color: var(--accent)">Mask 1</b>
+          <label>Start <input id="maskStart" type="number" min="1" max="1" value="1" /></label>
+          <label>End <input id="maskEnd" type="number" min="1" max="1" value="1" /></label>
+          <label
+            style="display: inline-flex; align-items: center; gap: 4px; cursor: pointer"
+            title="Faintly show frame underneath white mask while drawing"
+            ><input id="maskGhost" type="checkbox" checked /> Ghost ref</label
+          >
+          <button type="button" id="deleteMask" class="dangerbtn" style="margin-left: auto">
+            Delete mask
+          </button>
+        </div>
       </section>
       <aside class="editor-inspector" aria-label="Stats and optimizer">
         <div class="editor-panel-head">
           <h2>Preview</h2>
           <button id="play" class="toolbtn active" type="button" aria-pressed="true">Motion on</button>
         </div>
-          <div class="metrics">
-            <div class="metric">
-              <small id="bytesLabel">Asset size (Color / Gray)</small><strong id="bytes">—</strong>
-            </div>
-            <div class="metric">
-              <small>Active / allocated blobs</small><strong id="blobMetric">—</strong>
-            </div>
-            <div class="metric"><small>Active swarm points</small><strong id="pointMetric">—</strong></div>
-            <div class="metric"><small>Fit RMSE</small><strong id="errorMetric">—</strong></div>
+        <div class="metrics">
+          <div class="metric">
+            <small id="bytesLabel">Asset size (Color / Gray)</small><strong id="bytes">—</strong>
           </div>
-          <div class="statusline" style="margin-top: 12px">
-            <b>Optimizer</b><small id="evalCount">0 evaluations</small>
-          </div>
-          <progress id="progress" value="0" max="1"></progress>
-          <div id="status">Initializing renderer…</div>
-          <div class="warning" id="warning"></div>
-          <div id="log"></div>
+          <div class="metric"><small>Active / allocated blobs</small><strong id="blobMetric">—</strong></div>
+          <div class="metric"><small>Active swarm points</small><strong id="pointMetric">—</strong></div>
+          <div class="metric"><small>Fit RMSE</small><strong id="errorMetric">—</strong></div>
+        </div>
+        <div class="statusline" style="margin-top: 12px">
+          <b>Optimizer</b><small id="evalCount">0 evaluations</small>
+        </div>
+        <progress id="progress" value="0" max="1"></progress>
+        <div id="status">Initializing renderer…</div>
+        <div class="warning" id="warning"></div>
+        <div id="log"></div>
         <small class="muted" id="backend">Initializing renderer</small>
       </aside>
       <section class="editor-timeline" aria-label="Timeline">
@@ -201,7 +194,16 @@
               <div class="editor-track-label">Tracks</div>
               <div class="editor-ruler-body">
                 <div id="editorTicks" aria-hidden="true"></div>
-                <input id="clipSeek" type="range" min="0" max="1" step="0.001" value="0" aria-label="Timeline position" disabled />
+                <input
+                  id="clipSeek"
+                  type="range"
+                  min="0"
+                  max="1"
+                  step="0.001"
+                  value="0"
+                  aria-label="Timeline position"
+                  disabled
+                />
               </div>
             </div>
             <div id="frameGrid"></div>

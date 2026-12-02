@@ -82,23 +82,26 @@
     state.dirty = true;
   };
 
-  if ($('resetTime')) $('resetTime').onclick = () => {
-    state.time = 0;
-    state.dirty = true;
-  };
+  if ($('resetTime'))
+    $('resetTime').onclick = () => {
+      state.time = 0;
+      state.dirty = true;
+    };
 
-  if ($('phase')) $('phase').oninput = (e) => {
-    state.playing = false;
-    $('play').textContent = 'Play motion';
-    state.time = Number(e.target.value);
-    state.dirty = true;
-  };
+  if ($('phase'))
+    $('phase').oninput = (e) => {
+      state.playing = false;
+      $('play').textContent = 'Play motion';
+      state.time = Number(e.target.value);
+      state.dirty = true;
+    };
 
-  if ($('showCenters')) $('showCenters').onclick = () => {
-    state.showCenters = !state.showCenters;
-    $('showCenters').textContent = state.showCenters ? 'Hide blob centers' : 'Show blob centers';
-    app.renderer.drawCenters();
-  };
+  if ($('showCenters'))
+    $('showCenters').onclick = () => {
+      state.showCenters = !state.showCenters;
+      $('showCenters').textContent = state.showCenters ? 'Hide blob centers' : 'Show blob centers';
+      app.renderer.drawCenters();
+    };
 
   $('savePNG').onclick = () => {
     app.renderer.redraw();

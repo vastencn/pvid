@@ -42,6 +42,12 @@
   padding: 9px;
 }
 
+.editor-bake-actions {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+}
+
 .editor-workspace #controls .control {
   grid-template-columns: minmax(0, 1fr) 78px;
 }
@@ -240,7 +246,9 @@
   position: absolute;
   top: 2px;
   color: var(--muted);
-  font: 10px ui-monospace, monospace;
+  font:
+    10px ui-monospace,
+    monospace;
   white-space: nowrap;
 }
 
@@ -288,7 +296,9 @@
   overflow: hidden;
   border-radius: 3px;
   text-align: left;
-  font: 11px ui-monospace, monospace;
+  font:
+    11px ui-monospace,
+    monospace;
 }
 
 .editor-keyframe {
