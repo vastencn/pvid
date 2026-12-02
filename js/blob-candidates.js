@@ -134,44 +134,8 @@
     return [((i % cols) + 0.5) / cols, (Math.floor(i / cols) + 0.5) / rows];
   }
 
-  // The three tiers target persistent regions, moving regions, and sharp details in that order.
-  function buildTierField(tier, residualField) {
-    const np = state.refW * state.refH,
-      out = new Float32Array(np);
-    const hasClipStats = state.clipPersistMap && state.clipPersistMap.length === np;
-    let total = 0;
-    for (let i = 0; i < np; i++) {
-      if (!state.foreground[i]) continue;
-      const base = residualField
-        ? residualField[i] * 8 + state.importance[i] * 0.25
-        : state.importance[i] + 0.05;
-      let w = base;
-      if (cfg.multiPass) {
-        const edge = state.sourceEdge?.[i] || 0,
-          comp = state.complexityMap?.[i] || 0;
-        const pers = hasClipStats ? state.clipPersistMap[i] : 1 - comp * 0.7;
-        const tvar = hasClipStats ? state.clipTempVarMap[i] : comp;
-        if (tier === 0) {
-          // Strongly prefer persistent, non-transient background areas
-          w =
-            (residualField ? 0.45 + residualField[i] * 6 : 1) *
-            (0.08 + pers * 2.4) *
-            (1.15 - 0.65 * edge) *
-            (1.05 - 0.85 * tvar);
-        } else if (tier === 1) {
-          w = base * (0.35 + 0.9 * tvar + 0.6 * pers);
-        } else {
-          // Fast 3-step slots target sharp detail residuals + high temporal motion/evolution!
-          w = base * (0.3 + 2.2 * tvar + 1.6 * edge + 1.2 * comp);
-        }
-      }
-      out[i] = Math.max(1e-5, w);
-      total += out[i];
-    }
-    if (total <= 1e-4) {
-      for (const i of state.foregroundIndices) out[i] = 1;
-    }
-    return out;
+  function buildTierField(tier, residualField, existingRecords = null) {
+    return app.priority.buildTierField(tier, residualField, state.selected, existingRecords);
   }
 
   // Sort only within each tier to retain each blob’s update cadence.
@@ -352,7 +316,7 @@
     let choice = state.random();
     if (choice < 0.03) return new Uint32Array(4);
     if (choice < cfg.relocate && state.bestResidual) {
-      const tf = buildTierField(app.stagger.tierIndexOf(idx, n), state.bestResidual);
+      const tf = buildTierField(app.stagger.tierIndexOf(idx, n), state.bestResidual, state.records);
       return candidateAt(...weightedPoint(tf), idx, n, tf);
     }
     choice = state.random();

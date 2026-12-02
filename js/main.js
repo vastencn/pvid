@@ -246,6 +246,8 @@
         startOfTarget: app.stagger.startOfTarget,
         intervalPair: app.stagger.intervalPair,
         playbackRecords: app.stagger.playbackRecords,
+        priority: app.priority,
+        runContaminationPasses: app.contamination.runContaminationPasses,
       };
     } catch (e) {
       console.error(e);

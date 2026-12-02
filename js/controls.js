@@ -368,6 +368,8 @@
       ['motionSensitivity', 'Motion-path sensitivity (0 = off)', 'number', 0, 1, 0.05],
       ['maxTravel', 'Base max travel (% diag / 3f)', 'number', 0, 100, 1],
       ['motionSampleCount', 'Intermediate video frames / interval', 'number', 0, 32, 1],
+      ['contaminationPasses', 'Contamination cleanup passes', 'number', 0, 5, 1],
+      ['contaminationThreshold', 'Vicinity contamination cutoff', 'number', 0.1, 0.85, 0.02],
     ]);
     syncInputs();
     $('matchBudgetBtn').onclick = () => {

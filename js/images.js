@@ -215,68 +215,11 @@
     state.reference = new Uint8Array(p.length);
     for (let y = 0; y < h; y++)
       state.reference.set(p.subarray(y * w * 4, (y + 1) * w * 4), (h - 1 - y) * w * 4);
-    state.weights = new Float32Array(w * h);
-    state.importance = new Float32Array(w * h);
-    state.sourceEdge = new Float32Array(w * h);
-    let sum = 0;
-    const detail = new Float32Array(w * h),
-      values = [];
-    for (let y = 0; y < h; y++)
-      for (let x = 0; x < w; x++) {
-        const i = y * w + x,
-          k = i * 4,
-          l = (y * w + Math.max(0, x - 1)) * 4,
-          r = (y * w + Math.min(w - 1, x + 1)) * 4,
-          b = (Math.max(0, y - 1) * w + x) * 4,
-          t = (Math.min(h - 1, y + 1) * w + x) * 4;
-        let edge = 0,
-          curv = 0;
-        if (state.grayMode) {
-          edge =
-            Math.abs(state.reference[l] - state.reference[r]) +
-            Math.abs(state.reference[b] - state.reference[t]);
-          curv =
-            Math.abs(2 * state.reference[k] - state.reference[l] - state.reference[r]) +
-            Math.abs(2 * state.reference[k] - state.reference[b] - state.reference[t]);
-          state.sourceEdge[i] = edge / 510;
-          detail[i] = (0.35 * edge) / 510 + (0.65 * curv) / 1020;
-        } else {
-          for (let ch = 0; ch < 3; ch++) {
-            edge +=
-              Math.abs(state.reference[l + ch] - state.reference[r + ch]) +
-              Math.abs(state.reference[b + ch] - state.reference[t + ch]);
-            curv +=
-              Math.abs(2 * state.reference[k + ch] - state.reference[l + ch] - state.reference[r + ch]) +
-              Math.abs(2 * state.reference[k + ch] - state.reference[b + ch] - state.reference[t + ch]);
-          }
-          state.sourceEdge[i] = edge / 1530;
-          detail[i] = (0.35 * edge) / 1530 + (0.65 * curv) / 3060;
-        }
-      }
-    const local = new Float32Array(w * h);
-    for (let y = 0; y < h; y++)
-      for (let x = 0; x < w; x++) {
-        let acc = 0;
-        for (let dy = -2; dy <= 2; dy++)
-          for (let dx = -2; dx <= 2; dx++)
-            acc += detail[clamp(y + dy, 0, h - 1) * w + clamp(x + dx, 0, w - 1)];
-        const i = y * w + x;
-        local[i] = acc / 25;
-        if (state.foreground[i]) values.push(local[i]);
-      }
-    values.sort((a, b) => a - b);
-    const scaleDetail = Math.max(0.008, values[Math.floor(values.length * 0.9)] || 0);
-    state.complexityMap = new Float32Array(w * h);
-    for (let i = 0; i < w * h; i++) {
-      const c = Math.min(1, local[i] / scaleDetail),
-        bias = cfg.complexityBias,
-        boost = 1 - bias + bias * (0.12 + 3.88 * c * c);
-      state.complexityMap[i] = c;
-      state.weights[i] = state.foreground[i] ? (1 + cfg.edgeWeight * state.sourceEdge[i] * 3) * boost : 1;
-      state.importance[i] = state.foreground[i] ? (0.07 + state.sourceEdge[i] * 4) * boost : 0;
-      sum += state.weights[i];
-    }
-    state.weights.sum = sum;
+    const maps = app.priority.buildFrameMaps(w, h, state.reference, state.foreground);
+    state.weights = maps.weights;
+    state.importance = maps.importance;
+    state.sourceEdge = maps.sourceEdge;
+    state.complexityMap = maps.complexityMap;
     if (updateCanvas) app.masks.drawSourceDisplay();
   }
 

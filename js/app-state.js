@@ -58,6 +58,8 @@ const SwarmBaker = (() => {
     voronoiPasses: 5,
     zSort: true,
     flowTrack: true,
+    contaminationPasses: 1,
+    contaminationThreshold: 0.32,
   };
 
   const cfg = { ...defaults },
@@ -87,6 +89,7 @@ const SwarmBaker = (() => {
     singleGrayImg: null,
     singlePaintCanvas: null,
     masks: [],
+    priorityModifiers: [],
     activeMaskId: null,
     editRevision: 0,
 
@@ -114,6 +117,8 @@ const SwarmBaker = (() => {
     motionDistanceRejected: 0,
     motionEvidenceRejected: 0,
     motionFlowTracked: 0,
+    contaminationEvicted: 0,
+    contaminationReallocated: 0,
     clipPersistMap: null,
     clipTempVarMap: null,
     batch: false,

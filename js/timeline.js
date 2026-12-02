@@ -29,6 +29,7 @@
     state.temporalAnchor = null;
     if (resetMasks) {
       state.masks = [];
+      state.priorityModifiers = [];
       state.activeMaskId = null;
       $('maskBar').hidden = true;
     }
@@ -178,6 +179,8 @@
       state.motionDistanceRejected =
       state.motionEvidenceRejected =
       state.motionFlowTracked =
+      state.contaminationEvicted =
+      state.contaminationReallocated =
         0;
     state.clipPlaying = false;
     state.previewPair = null;
@@ -218,9 +221,14 @@
           `Baked ${completed}/${state.frames.length} (${state.grayMode ? 'gray' : 'color'}, ${state.masks.length} mask(s) preserved)`;
         if (state.stop) break;
       }
+      if (!state.stop) {
+        const { evicted, reallocated } = await app.contamination.runContaminationPasses();
+        state.contaminationEvicted = evicted;
+        state.contaminationReallocated = reallocated;
+      }
       if (!state.stop) capturePlayback();
       app.controls.status(
-        `${state.grayMode ? '[GRAY]' : '[COLOR]'} ${state.stop ? 'Stopped' : 'Bake complete'} · ${completed}/${state.frames.length} snapshots · stagger ${state.bakedGroups}–${state.bakedMaxGroups}f · ${state.motionFlowTracked} flow-tracked · ${state.motionRejected} rejected / ${state.motionChecked} moving`,
+        `${state.grayMode ? '[GRAY]' : '[COLOR]'} ${state.stop ? 'Stopped' : 'Bake complete'} · ${completed}/${state.frames.length} snapshots · stagger ${state.bakedGroups}–${state.bakedMaxGroups}f · ${state.motionFlowTracked} flow-tracked · ${state.motionRejected} rejected / ${state.motionChecked} moving · ${state.contaminationEvicted} evicted · ${state.contaminationReallocated} reallocated`,
       );
     } catch (e) {
       app.controls.status('Clip baking failed: ' + e.message);
@@ -268,6 +276,8 @@
       state.motionDistanceRejected =
       state.motionEvidenceRejected =
       state.motionFlowTracked =
+      state.contaminationEvicted =
+      state.contaminationReallocated =
         0;
     app.controls.setBusy(true);
     let completed = first - 1;
@@ -293,9 +303,14 @@
         completed = i;
         app.masks.renderGrid();
       }
+      if (!state.stop) {
+        const { evicted, reallocated } = await app.contamination.runContaminationPasses();
+        state.contaminationEvicted = evicted;
+        state.contaminationReallocated = reallocated;
+      }
       if (!state.stop) capturePlayback();
       app.controls.status(
-        `${state.grayMode ? '[GRAY]' : '[COLOR]'} ${state.stop ? 'Stopped' : 'Refine complete'} · stagger ${state.bakedGroups}–${state.bakedMaxGroups}f · ${state.motionFlowTracked} flow-tracked · ${state.motionRejected} rejected`,
+        `${state.grayMode ? '[GRAY]' : '[COLOR]'} ${state.stop ? 'Stopped' : 'Refine complete'} · stagger ${state.bakedGroups}–${state.bakedMaxGroups}f · ${state.motionFlowTracked} flow-tracked · ${state.motionRejected} rejected · ${state.contaminationEvicted} evicted · ${state.contaminationReallocated} reallocated`,
       );
     } catch (e) {
       app.controls.status('Refine failed: ' + e.message);

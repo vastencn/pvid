@@ -399,7 +399,11 @@
             const without = score(0);
             if (without.imageLoss <= current.imageLoss + 1e-5) {
               reclaimed++;
-              const field = app.candidates.buildTierField(app.stagger.tierIndexOf(i, n), without.residual);
+              const field = app.candidates.buildTierField(
+                app.stagger.tierIndexOf(i, n),
+                without.residual,
+                state.records,
+              );
               let best = without,
                 candidate = null;
               for (let trial = 0; trial < cfg.initTrials; trial++) {
@@ -455,7 +459,11 @@
           const k = i * 4;
           done++;
           if (state.temporalAnchor[k + 2]) continue;
-          const tf = app.candidates.buildTierField(app.stagger.tierIndexOf(i, n), state.bestResidual);
+          const tf = app.candidates.buildTierField(
+            app.stagger.tierIndexOf(i, n),
+            state.bestResidual,
+            state.records,
+          );
           let best = current,
             chosen = null;
           for (let trial = 0; trial < cfg.initTrials; trial++) {
