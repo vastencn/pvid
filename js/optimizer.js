@@ -37,8 +37,11 @@
           const k = i * 4,
             dr = readBuffer[k] - state.reference[k],
             dg = readBuffer[k + 1] - state.reference[k + 1],
-            db = readBuffer[k + 2] - state.reference[k + 2];
-          const e = ((dr * dr + dg * dg + db * db) / (3 * 65025)) * state.weights[i];
+            db = readBuffer[k + 2] - state.reference[k + 2],
+            dRG = dr - dg,
+            dBG = db - dg;
+          const e =
+            ((dr * dr + dg * dg + db * db + 1.25 * (dRG * dRG + dBG * dBG)) / (3 * 65025)) * state.weights[i];
           sum += e;
           if (state.foreground[i]) residual[i] += e / phases;
         }

@@ -13,7 +13,7 @@
     if (!state.sourcePixels) return [140, 140, 140];
     const xx = clamp(Math.round(x * (state.refW - 1)), 0, state.refW - 1),
       yy = clamp(Math.round(y * (state.refH - 1)), 0, state.refH - 1);
-    const rr = Math.min(12, Math.max(0, Math.round(r * Math.min(state.refW, state.refH) * 0.38)));
+    const rr = r > 0 ? Math.min(12, Math.max(1, Math.round(r * Math.min(state.refW, state.refH) * 0.38))) : 0;
     const ck = (yy * state.refW + xx) * 4,
       cr = state.sourcePixels[ck],
       cg = state.sourcePixels[ck + 1],
@@ -59,8 +59,8 @@
         sumB += pb * w;
         wSum += w;
       }
-    if (wSum <= 1e-6) return [cr, cg, cb];
-    return [sumR / wSum, sumG / wSum, sumB / wSum];
+    const color = wSum <= 1e-6 ? [cr, cg, cb] : [sumR / wSum, sumG / wSum, sumB / wSum];
+    return app.images.attenuateShadowChroma(color);
   }
 
   function radiusBounds() {
@@ -123,7 +123,7 @@
     }
     if (!isForeground(x, y)) return new Uint32Array(4);
     const r = sampleRadius(x, y, i, n);
-    let color = pixel(x, y, state.random() < 0.65 ? r : 0);
+    let color = pixel(x, y, r * 0.75);
     if (!app.images.nonZeroQuant(...color)) color = pixel(x, y);
     return record(x, y, r, color);
   }
@@ -359,17 +359,24 @@
     if (choice < 0.42) {
       a[0] = clamp(a[0] + rnd(step), 0, 65535);
       a[1] = clamp(a[1] + rnd(step), 0, 65535);
-      if (state.random() < 0.7)
-        a[3] = app.images.quantRGB(pixel(a[0] / 65535, a[1] / 65535, state.random() < 0.5 ? r * 0.8 : 0));
+      if (state.random() < 0.7) a[3] = app.images.quantRGB(pixel(a[0] / 65535, a[1] / 65535, r * 0.75));
     } else if (choice < 0.72 && cfg.radiusPolicy !== 'uniform') {
       a[2] = clamp(a[2] + rnd(radStep), minB, maxB);
     } else {
       let c = app.images.unpackRGB(a[3]);
-      if (state.random() < 0.55) c = pixel(a[0] / 65535, a[1] / 65535, state.random() < 0.5 ? r * 0.8 : 0);
-      else if (state.grayMode) {
+      if (state.random() < 0.55) {
+        const jx = clamp(a[0] / 65535 + (state.random() - 0.5) * r * 0.5, 0, 1),
+          jy = clamp(a[1] / 65535 + (state.random() - 0.5) * r * 0.5, 0, 1);
+        c = pixel(jx, jy, r * 0.75);
+      } else if (state.grayMode) {
         const ny = clamp(c[0] + rnd(Math.max(3, Math.round(44 * scale))), 0, 255);
         c = [ny, ny, ny];
-      } else c = c.map((v) => clamp(v + rnd(Math.max(5, Math.round(48 * scale))), 0, 255));
+      } else {
+        const lo = -Math.min(c[0], c[1], c[2]),
+          hi = 255 - Math.max(c[0], c[1], c[2]),
+          dy = clamp(rnd(Math.max(4, Math.round(36 * scale))), lo, hi);
+        c = [c[0] + dy, c[1] + dy, c[2] + dy];
+      }
       a[3] = app.images.quantRGB(c);
     }
     a[0] = app.stagger.q12(a[0]);

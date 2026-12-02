@@ -9,8 +9,31 @@
 
   const { $, clamp, TAU } = app.util;
 
+  const LUT5 = Uint8Array.from({ length: 32 }, (_, i) => Math.round((i * 255) / 31));
+  const LUT6 = Uint8Array.from({ length: 64 }, (_, i) => Math.round((i * 255) / 63));
+
+  function luminance(r, g, b) {
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  }
+
   function luma(r, g, b) {
-    return Math.round(0.2126 * r + 0.7152 * g + 0.0722 * b);
+    return Math.round(luminance(r, g, b));
+  }
+
+  function attenuateShadowChroma(rgb, offset = 0) {
+    const r = rgb[offset],
+      g = rgb[offset + 1],
+      b = rgb[offset + 2];
+    const y = luminance(r, g, b);
+    const chroma = Math.max(r, g, b) - Math.min(r, g, b);
+    const deadband = 6 + 6 * (1 - clamp(y / 96, 0, 1));
+    const keep = clamp((chroma - deadband) / 10, 0, 1);
+    if (keep < 1) {
+      rgb[offset] = y + (r - y) * keep;
+      rgb[offset + 1] = y + (g - y) * keep;
+      rgb[offset + 2] = y + (b - y) * keep;
+    }
+    return rgb;
   }
 
   function makeGrayCanvas(img, w, h) {
@@ -44,19 +67,57 @@
   }
 
   function rgb565(r, g, b) {
-    return (
-      (Math.round((clamp(r, 0, 255) * 31) / 255) << 11) |
-      (Math.round((clamp(g, 0, 255) * 63) / 255) << 5) |
-      Math.round((clamp(b, 0, 255) * 31) / 255)
-    );
+    const cr = clamp(r, 0, 255),
+      cg = clamp(g, 0, 255),
+      cb = clamp(b, 0, 255);
+    const r5 = (cr * 31) / 255,
+      g6 = (cg * 63) / 255,
+      b5 = (cb * 31) / 255;
+    const nearestR = Math.round(r5),
+      nearestG = Math.round(g6),
+      nearestB = Math.round(b5);
+    // Preserve already-encoded colors exactly when exporting existing SWM assets.
+    if (LUT5[nearestR] === cr && LUT6[nearestG] === cg && LUT5[nearestB] === cb)
+      return (nearestR << 11) | (nearestG << 5) | nearestB;
+
+    const r0 = Math.floor(r5),
+      r1 = Math.min(31, r0 + 1),
+      gBase = Math.floor(g6),
+      g0 = Math.max(0, gBase - 1),
+      g1 = Math.min(63, gBase + 2),
+      b0 = Math.floor(b5),
+      b1 = Math.min(31, b0 + 1);
+    const y = luminance(cr, cg, cb),
+      rg = cr - cg,
+      bg = cb - cg,
+      rb = cr - cb,
+      chroma = Math.max(cr, cg, cb) - Math.min(cr, cg, cb);
+    let best = 0,
+      bestCost = Infinity;
+    for (let ri = r0; ri <= r1; ri++) {
+      const red = LUT5[ri];
+      for (let gi = g0; gi <= g1; gi++) {
+        const green = LUT6[gi],
+          dRG = red - green - rg;
+        for (let bi = b0; bi <= b1; bi++) {
+          const blue = LUT5[bi],
+            dY = luminance(red, green, blue) - y,
+            dBG = blue - green - bg,
+            dRB = red - blue - rb,
+            overshoot = Math.max(0, Math.max(red, green, blue) - Math.min(red, green, blue) - chroma);
+          const cost = dY * dY + 3 * (dRG * dRG + dBG * dBG + dRB * dRB) + 12 * overshoot * overshoot;
+          if (cost < bestCost) {
+            bestCost = cost;
+            best = (ri << 11) | (gi << 5) | bi;
+          }
+        }
+      }
+    }
+    return best;
   }
 
   function from565(v) {
-    return [
-      Math.round((((v >> 11) & 31) * 255) / 31),
-      Math.round((((v >> 5) & 63) * 255) / 63),
-      Math.round(((v & 31) * 255) / 31),
-    ];
+    return [LUT5[(v >> 11) & 31], LUT6[(v >> 5) & 63], LUT5[v & 31]];
   }
 
   function packRGB(c) {
@@ -80,7 +141,9 @@
   }
 
   function nonZeroQuant(r, g, b) {
-    return state.grayMode ? luma(r, g, b) > 0 : rgb565(r, g, b) !== 0;
+    if (state.grayMode) return luma(r, g, b) > 0;
+    // Only lattice neighborhoods that contain black need the full search here.
+    return r >= 255 / 31 || g >= (2 * 255) / 63 || b >= 255 / 31 || rgb565(r, g, b) !== 0;
   }
 
   function gray8(c) {
@@ -138,6 +201,7 @@
       const rawLevel = state.grayMode
         ? luma(raw[k], raw[k + 1], raw[k + 2])
         : Math.max(raw[k], raw[k + 1], raw[k + 2]);
+      if (!state.grayMode && rawLevel > cfg.blackCutoff) attenuateShadowChroma(p, k);
       const fg = rawLevel > cfg.blackCutoff && nonZeroQuant(p[k], p[k + 1], p[k + 2]);
       if (fg) {
         const gi = (h - 1 - Math.floor(i / w)) * w + (i % w);
@@ -338,6 +402,7 @@
 
   app.images = {
     luma,
+    attenuateShadowChroma,
     makeGrayCanvas,
     rgb565,
     from565,
