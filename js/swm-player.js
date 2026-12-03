@@ -377,7 +377,8 @@ ${SWARM_BODY}
     let asset,
       sched,
       frame = -1,
-      cursor = 0;
+      cursor = 0,
+      finalHold = 0;
     let data = new Uint32Array(0);
     const dirtyRanges = [];
     let dirtyCount = 0;
@@ -448,6 +449,7 @@ ${SWARM_BODY}
 
     function seek(frameCursor) {
       if (!asset) return;
+      finalHold = 0;
       const {
         frames,
         config: { count },
@@ -473,14 +475,22 @@ ${SWARM_BODY}
       }
     }
 
-    function advance(dt, scale = 1) {
+    function advance(dt, scale = 1, loop = false) {
       if (!asset || !Number.isFinite(dt) || !Number.isFinite(scale) || dt <= 0 || scale <= 0) return cursor;
-      const lastIdx = asset.frames.length - 1;
-      if (lastIdx <= 0 || cursor >= lastIdx) return cursor;
+      const nf = asset.frames.length,
+        lastIdx = nf - 1;
+      if (lastIdx <= 0) return cursor;
+      if (!loop && cursor >= lastIdx) {
+        finalHold = 0;
+        return cursor;
+      }
+      const end = loop ? nf : lastIdx;
       const rates = asset.frameRates;
-      let rem = dt * scale,
-        cur = cursor;
-      while (rem > 0 && cur < lastIdx) {
+      let rem = dt * scale;
+      if (!Number.isFinite(rem)) return cursor;
+      if (loop && asset.totalDuration > 0) rem %= asset.totalDuration;
+      let cur = cursor + finalHold;
+      while (rem > 0 && cur < end) {
         const idx = cur | 0;
         const rate = rates[idx];
         if (rate <= 0) break;
@@ -492,9 +502,12 @@ ${SWARM_BODY}
         } else {
           rem -= room / rate;
           cur = idx + 1;
+          if (loop && cur === end) cur = 0;
         }
       }
-      seek(cur < lastIdx ? cur : lastIdx);
+      seek(Math.min(cur, lastIdx));
+      // Keep the rendered cursor on the final frame while carrying its hold across ticks.
+      if (loop && cur > lastIdx) finalHold = cur - lastIdx;
       return cursor;
     }
 
@@ -631,6 +644,7 @@ ${SWARM_BODY}
     object.frustumCulled = false;
     let positions = new T.BufferAttribute(new Float32Array(385 * 3), 3);
     let attr;
+    const updateRange = { start: 0, count: 0 };
     function syncUniforms(settings, dims, gray, animTime, camera) {
       const data = instances.data;
       const count = data.length >>> 2;
@@ -655,10 +669,21 @@ ${SWARM_BODY}
       const dirtyCount = instances.takeDirtyCount();
       if (dirtyCount > 0 && !rebuild) {
         const ranges = instances.dirtyRanges;
-        for (let i = 0; i < dirtyCount; i++) {
-          const r = ranges[i];
-          attr.addUpdateRange(r[0], r[1] - r[0]);
+        let lo = ranges[0][0],
+          hi = ranges[0][1];
+        // Successive cohort steps and seeks can record ranges out of address order.
+        for (let i = 1; i < dirtyCount; i++) {
+          lo = Math.min(lo, ranges[i][0]);
+          hi = Math.max(hi, ranges[i][1]);
         }
+        const pending = attr.updateRanges;
+        if (pending.length) {
+          lo = Math.min(lo, updateRange.start);
+          hi = Math.max(hi, updateRange.start + updateRange.count);
+        }
+        updateRange.start = lo;
+        updateRange.count = hi - lo;
+        pending[0] = updateRange;
         attr.needsUpdate = true;
       }
       const w = dims.w,
