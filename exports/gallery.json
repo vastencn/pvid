@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "clips": [
+    { "title": "Compact swarms", "src": "01-compact-swarms.swm" },
+    { "title": "Faster stagger", "src": "02-faster-stagger.swm" },
+    { "title": "Arm priority", "src": "03-arm-priority.swm" },
+    { "title": "Motion and fades", "src": "04-motion-and-fades.swm" },
+    { "title": "Solid cores", "src": "05-solid-cores.swm" },
+    { "title": "Tight swarms", "src": "01-tight-swarms.swm" },
+    { "title": "Dense swarms", "src": "02-dense-swarms.swm" }
+  ]
+}

@@ -1,0 +1,111 @@
+:root {
+  color-scheme: dark;
+  color: #f3f4f6;
+  background: #101219;
+  font-family: system-ui, sans-serif;
+}
+
+body {
+  margin: 0;
+}
+
+main {
+  max-width: 72rem;
+  margin-inline: auto;
+  padding: clamp(1rem, 4vw, 3rem);
+}
+
+header {
+  margin-bottom: 1.5rem;
+}
+
+h1 {
+  margin: 0;
+  font-size: clamp(1.75rem, 4vw, 2.5rem);
+  letter-spacing: -0.04em;
+}
+
+#gallery-status {
+  margin: 0.5rem 0 0;
+  color: #b8c0cf;
+}
+
+.gallery {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(0.85rem, 2vw, 1.5rem);
+}
+
+.clip {
+  overflow: hidden;
+  background: #1a1e2a;
+  border: 1px solid #303747;
+  border-radius: 0.75rem;
+}
+
+.preview {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  background: #050608;
+}
+
+.preview canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.clip h2 {
+  margin: 0;
+  padding: 0.85rem 1rem;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.clip-status {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  padding: 1rem;
+  text-align: center;
+  color: #d4dbea;
+}
+
+.clip-status[hidden] {
+  display: none;
+}
+
+button {
+  position: absolute;
+  bottom: 0.75rem;
+  left: 0.75rem;
+  padding: 0.55rem 0.85rem;
+  border: 1px solid #747e91;
+  border-radius: 0.45rem;
+  color: #fff;
+  background: #212938;
+  font: inherit;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+button:hover {
+  background: #384359;
+}
+
+button:focus-visible {
+  outline: 2px solid #9bd8ff;
+  outline-offset: 3px;
+}
+
+button:disabled {
+  visibility: hidden;
+}
+
+@media (max-width: 42rem) {
+  .gallery {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
