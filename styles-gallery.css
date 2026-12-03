@@ -130,10 +130,26 @@ select {
   font-size: 0.9rem;
 }
 
-.clip-play {
+.clip-transport {
   position: absolute;
   bottom: 0.75rem;
   left: 0.75rem;
+  display: flex;
+  align-items: stretch;
+  gap: 0.35rem;
+}
+
+button.clip-loop {
+  display: grid;
+  place-items: center;
+  min-width: 2.15rem;
+  padding-inline: 0.45rem;
+}
+
+button.clip-loop[aria-pressed='true'] {
+  color: #131b21;
+  border-color: #9bd8ff;
+  background: #9bd8ff;
 }
 
 button.clip-home {
@@ -215,6 +231,29 @@ button:disabled {
   display: flex;
   flex-wrap: wrap;
   gap: 0.4rem;
+}
+
+.settings-toolbar {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, max-content));
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.settings-stack {
+  display: grid;
+  align-content: start;
+  gap: 0.35rem;
+}
+
+button.settings-export {
+  color: #10251c;
+  border-color: #92d7ab;
+  background: #92d7ab;
+}
+
+button.settings-export:hover {
+  background: #b1ecc7;
 }
 
 .settings-status,

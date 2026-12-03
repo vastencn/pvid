@@ -23,6 +23,7 @@ const actions = {
   edit: ['Edit profile', 'Save changes'],
   delete: ['Delete profile', 'Delete profile'],
   export: ['Export SWM', 'Export SWM'],
+  'update-file': ['Update SWM file', 'Update file'],
 };
 
 function show(next) {
@@ -36,8 +37,12 @@ function show(next) {
   name.value = next === 'edit' ? selected.name : next === 'export' ? context.exportName : '';
   get('list-row').hidden = next !== 'load';
   get('update-row').hidden = next !== 'edit';
-  get('confirm').hidden = next !== 'delete';
+  get('confirm').hidden = next !== 'delete' && next !== 'update-file';
   if (next === 'delete') get('confirm').textContent = 'Delete “' + selected.name + '”?';
+  if (next === 'update-file') {
+    get('confirm').textContent =
+      'Replace the saved swarm settings in “' + context.clip + '” with the current settings?';
+  }
   update.checked = false;
   edit.hidden = remove.hidden = next !== 'load';
   submit.textContent = action;
@@ -125,6 +130,12 @@ form.onsubmit = async (event) => {
         return galleryRequest('profiles/' + selected.id, 'DELETE');
       case 'export':
         return galleryRequest('exports', 'POST', { name: value, clip: tile.clip, settings: tile.snapshot() });
+      case 'update-file':
+        return galleryRequest('asset', 'PUT', {
+          clip: tile.clip,
+          revision: tile.currentRevision(),
+          settings: tile.snapshot(),
+        });
     }
   });
   if (!result) return;
@@ -133,6 +144,11 @@ form.onsubmit = async (event) => {
     await listProfiles();
     return;
   }
-  tile.report(current === 'export' ? 'Saved ' + result.path : 'Saved profile “' + result.name + '”.');
+  if (current === 'update-file') {
+    tile.acceptUpdate(result);
+    tile.report('File settings updated.');
+  } else {
+    tile.report(current === 'export' ? 'Saved ' + result.path : 'Saved profile “' + result.name + '”.');
+  }
   dialog.close();
 };

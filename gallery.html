@@ -31,7 +31,27 @@
               <path fill="currentColor" d="M12 3 2 11h3v9h5v-6h4v6h5v-9h3z" />
             </svg>
           </button>
-          <button type="button" class="clip-play" disabled>Play</button>
+          <div class="clip-transport">
+            <button type="button" class="clip-play" disabled>Play</button>
+            <button type="button" class="clip-loop" title="Loop" aria-pressed="false" disabled>
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                aria-hidden="true"
+                focusable="false"
+              >
+                <path
+                  d="m17 2 4 4-4 4m4-4H7a4 4 0 0 0-4 4m4 12-4-4 4-4m-4 4h14a4 4 0 0 0 4-4"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              </svg>
+            </button>
+          </div>
         </div>
         <div class="clip-heading">
           <div class="clip-info">
@@ -58,11 +78,16 @@
           <button type="button" class="settings-toggle" aria-expanded="false" disabled>Settings</button>
         </div>
         <section class="swarm-settings" aria-label="Swarm settings" hidden>
-          <div class="settings-actions">
-            <button type="button" class="settings-save">Save profile</button>
-            <button type="button" class="settings-load">Load profile</button>
-            <button type="button" class="settings-export">Export SWM</button>
-            <button type="button" class="settings-reset">Reset to file settings</button>
+          <div class="settings-toolbar">
+            <div class="settings-stack">
+              <button type="button" class="settings-save">Save profile</button>
+              <button type="button" class="settings-load">Load profile</button>
+            </div>
+            <div class="settings-stack">
+              <button type="button" class="settings-export">Export SWM</button>
+              <button type="button" class="settings-reset">Reset to file settings</button>
+              <button type="button" class="settings-update">Update file</button>
+            </div>
           </div>
           <p class="settings-status" role="status"></p>
           <div class="swarm-fields"></div>

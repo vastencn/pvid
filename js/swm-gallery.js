@@ -39,12 +39,14 @@ import { mountSettings } from './swm-gallery-settings.js';
     return program;
   }
 
-  function mountClip({ title, clip, asset, size, error }, index) {
+  function mountClip({ title, clip, asset, size, revision, error }, index) {
     const tile = template.content.firstElementChild.cloneNode(true);
     const preview = tile.querySelector('.preview');
     const canvas = tile.querySelector('canvas');
     const message = tile.querySelector('.clip-status');
     const button = tile.querySelector('.clip-play');
+    const loopButton = tile.querySelector('.clip-loop');
+    loopButton.setAttribute('aria-label', 'Loop ' + title);
     const home = tile.querySelector('.clip-home');
     tile.querySelector('h2').textContent = title;
     canvas.setAttribute('aria-label', title + ' particle preview');
@@ -75,6 +77,8 @@ import { mountSettings } from './swm-gallery-settings.js';
       const duration = asset.duration;
       let time = 0;
       let start;
+      let looping = false;
+      let ended = false;
       camera = SWMContainer.createCamera({
         cfg: style,
         getCanvas: () => canvas,
@@ -108,9 +112,11 @@ import { mountSettings } from './swm-gallery-settings.js';
         render();
       }
       function draw(now) {
-        time = duration ? Math.min(duration, (now - start) / 1000) : (now - start) / 1000;
+        const elapsed = Math.max(0, (now - start) / 1000);
+        time = looping ? elapsed % asset.totalDuration : duration ? Math.min(duration, elapsed) : elapsed;
         render();
-        if (duration && time >= duration) {
+        if (!looping && duration && time >= duration) {
+          ended = true;
           raf = undefined;
           setButton('Replay');
         } else raf = requestAnimationFrame(draw);
@@ -122,17 +128,23 @@ import { mountSettings } from './swm-gallery-settings.js';
           setButton('Play');
           return;
         }
-        if (duration && time >= duration) time = 0;
+        if (ended) time = 0;
+        ended = false;
         start = performance.now() - time * 1000;
         setButton('Pause');
         raf = requestAnimationFrame(draw);
+      };
+      loopButton.onclick = () => {
+        looping = !looping;
+        start = performance.now() - time * 1000;
+        loopButton.setAttribute('aria-pressed', String(looping));
       };
 
       resize();
       camera.bindControls();
       observer = new ResizeObserver(resize);
       observer.observe(preview);
-      mountSettings(tile, title, asset.config, style, render, 'swarm-settings-' + index, clip);
+      mountSettings(tile, title, asset.config, style, render, 'swarm-settings-' + index, clip, revision);
       for (const [key, value] of Object.entries({
         size: formatNumber.format(size) + ' B',
         swarms: formatNumber.format(asset.config.count),
@@ -143,6 +155,7 @@ import { mountSettings } from './swm-gallery-settings.js';
       tile.querySelector('.clip-specs').hidden = false;
       message.hidden = true;
       button.disabled = false;
+      loopButton.disabled = !duration;
       home.disabled = false;
       setButton('Play');
       return dispose;
@@ -161,8 +174,8 @@ import { mountSettings } from './swm-gallery-settings.js';
       const clips = await Promise.all(
         entries.map(async ({ title, clip, read }) => {
           try {
-            const bytes = await read();
-            return { title, clip, asset: SWMPlayer.parseSWM(bytes), size: bytes.byteLength };
+            const { bytes, revision } = await read();
+            return { title, clip, asset: SWMPlayer.parseSWM(bytes), size: bytes.byteLength, revision };
           } catch (error) {
             return { title, error };
           }
@@ -192,7 +205,8 @@ import { mountSettings } from './swm-gallery-settings.js';
         clip: id,
         async read() {
           const query = new URLSearchParams({ clip: id });
-          return (await fetchFile('/api/gallery/asset?' + query)).arrayBuffer();
+          const response = await fetchFile('/api/gallery/asset?' + query);
+          return { bytes: await response.arrayBuffer(), revision: response.headers.get('ETag') };
         },
       }));
     });
