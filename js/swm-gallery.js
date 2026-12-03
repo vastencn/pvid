@@ -1,11 +1,13 @@
-// Load gallery manifests and SWM files from HTTP or a user-selected folder.
-'use strict';
+// Browse the local Vite gallery and play selected SWM files.
+import './swm-player.js';
+import { galleryRequest } from './gallery-client.js';
+import { mountSettings } from './swm-gallery-settings.js';
+('use strict');
 
 (() => {
   const gallery = document.getElementById('gallery');
   const status = document.getElementById('gallery-status');
   const template = document.getElementById('clip-template');
-  const folder = document.getElementById('gallery-folder');
   const choice = document.getElementById('gallery-choice');
   let active = [];
   let groups = [];
@@ -15,22 +17,6 @@
     const response = await fetch(url);
     if (!response.ok) throw Error('HTTP ' + response.status);
     return response;
-  }
-
-  function manifestClips({ version, clips } = {}) {
-    if (
-      version !== 1 ||
-      !Array.isArray(clips) ||
-      !clips.every(
-        (clip) =>
-          typeof clip?.title === 'string' &&
-          clip.title.trim() &&
-          typeof clip.src === 'string' &&
-          clip.src.trim(),
-      )
-    )
-      throw Error('Invalid gallery manifest');
-    return clips;
   }
 
   function compileProgram(gl) {
@@ -51,7 +37,7 @@
     return program;
   }
 
-  function mountClip({ title, asset, error }, index) {
+  function mountClip({ title, clip, asset, error }, index) {
     const tile = template.content.firstElementChild.cloneNode(true);
     const preview = tile.querySelector('.preview');
     const canvas = tile.querySelector('canvas');
@@ -128,7 +114,7 @@
       resize();
       observer = new ResizeObserver(resize);
       observer.observe(preview);
-      SWMGallerySettings.mount(tile, title, asset.config, style, render, 'swarm-settings-' + index);
+      mountSettings(tile, title, asset.config, style, render, 'swarm-settings-' + index, clip);
       message.hidden = true;
       button.disabled = false;
       setButton('Play');
@@ -146,9 +132,9 @@
     try {
       const entries = await getEntries();
       const clips = await Promise.all(
-        entries.map(async ({ title, read }) => {
+        entries.map(async ({ title, clip, read }) => {
           try {
-            return { title, asset: SWMPlayer.parseSWM(await read()) };
+            return { title, clip, asset: SWMPlayer.parseSWM(await read()) };
           } catch (error) {
             return { title, error };
           }
@@ -169,90 +155,35 @@
     }
   }
 
-  function relativeFile(directory, src) {
-    if (/^(?:[a-z][a-z0-9+.-]*:|[/\\])/i.test(src)) throw Error('Use a path relative to the gallery.');
-    const parts = directory ? directory.split('/') : [];
-    for (const part of src.replaceAll('\\', '/').split('/')) {
-      if (!part || part === '.') continue;
-      if (part === '..') {
-        if (!parts.length) throw Error('The clip is outside the selected folder.');
-        parts.pop();
-      } else parts.push(part);
-    }
-    return parts.join('/');
-  }
-
-  function localGalleries(files) {
-    const root = files[0].webkitRelativePath.split('/')[0];
-    const byPath = new Map(files.map((file) => [file.webkitRelativePath.slice(root.length + 1), file]));
-    const packages = new Map();
-
-    for (const [path, file] of byPath) {
-      const slash = path.lastIndexOf('/');
-      const directory = slash === -1 ? '' : path.slice(0, slash);
-      if (!packages.has(directory)) packages.set(directory, { manifests: [], loose: [] });
-      const group = packages.get(directory);
-      if (/(^|[/.-])gallery\.json$/i.test(path)) group.manifests.push(file);
-      else if (/\.swm$/i.test(path)) group.loose.push(file);
-    }
-
-    function readLocal(file) {
-      if (!file) throw Error('SWM file missing from the selected folder.');
-      return file.arrayBuffer();
-    }
-    const results = [];
-    for (const [directory, { manifests, loose }] of packages) {
-      for (const file of manifests) {
-        const label = file.name === 'gallery.json' ? directory || root : file.name.replace(/\.json$/i, '');
-        results.push({
-          label,
-          async entries() {
-            return manifestClips(JSON.parse(await file.text())).map(({ title, src }) => ({
-              title,
-              read: () => readLocal(byPath.get(relativeFile(directory, src))),
-            }));
-          },
-        });
-      }
-      if (!manifests.length && loose.length) {
-        results.push({
-          label: directory || root,
-          entries: () =>
-            loose
-              .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
-              .map((file) => ({ title: file.name.replace(/\.swm$/i, ''), read: () => readLocal(file) })),
-        });
-      }
-    }
-    return results.sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true }));
-  }
-
-  document.getElementById('load-gallery').onclick = () => folder.click();
-  folder.onchange = () => {
-    const files = Array.from(folder.files);
-    folder.value = '';
-    if (!files.length) return;
-    groups = localGalleries(files);
-    choice.replaceChildren(...groups.map(({ label }, index) => new Option(label, index)));
-    choice.closest('label').hidden = groups.length < 2;
-    if (groups.length) void showGallery(groups[0].entries);
-    else {
-      loadId++;
-      status.textContent = 'No gallery manifests or SWM files in the selected folder.';
-    }
-  };
-  choice.onchange = () => void showGallery(groups[Number(choice.value)].entries);
-
-  if (location.protocol !== 'file:') {
-    void showGallery(async () => {
-      const path = new URLSearchParams(location.search).get('manifest') || 'exports/gallery.json';
-      const response = await fetchFile(new URL(path, location.href));
-      return manifestClips(await response.json()).map(({ title, src }) => ({
+  function selectGallery(group) {
+    if (!group) return;
+    return showGallery(async () => {
+      if (group.error) throw Error(group.error);
+      return group.clips.map(({ title, id }) => ({
         title,
+        clip: id,
         async read() {
-          return (await fetchFile(new URL(src, response.url))).arrayBuffer();
+          const query = new URLSearchParams({ clip: id });
+          return (await fetchFile('/api/gallery/asset?' + query)).arrayBuffer();
         },
       }));
     });
   }
+
+  choice.onchange = () => void selectGallery(groups[Number(choice.value)]);
+  async function initialize() {
+    try {
+      groups = await galleryRequest('catalog');
+      if (!groups.length) {
+        status.textContent = 'No galleries found in the galleries folder.';
+        return;
+      }
+      choice.replaceChildren(...groups.map(({ title }, index) => new Option(title, index)));
+      choice.disabled = false;
+      await selectGallery(groups[0]);
+    } catch (error) {
+      status.textContent = 'Could not load galleries. ' + error.message;
+    }
+  }
+  void initialize();
 })();

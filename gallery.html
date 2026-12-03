@@ -5,23 +5,19 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>SWM Gallery</title>
     <link rel="stylesheet" href="styles-gallery.css" />
-    <script defer src="js/swm-player.js"></script>
-    <script defer src="js/swm-gallery-settings.js"></script>
-    <script defer src="js/swm-gallery.js"></script>
+    <script type="module" src="js/swm-gallery.js"></script>
   </head>
   <body>
     <main>
       <header>
         <div class="gallery-toolbar">
           <h1>SWM Gallery</h1>
-          <button type="button" id="load-gallery">Load gallery</button>
-          <input type="file" id="gallery-folder" webkitdirectory multiple hidden />
+          <label class="gallery-choice">
+            Gallery
+            <select id="gallery-choice" disabled></select>
+          </label>
         </div>
-        <label class="gallery-choice" hidden>
-          Gallery
-          <select id="gallery-choice"></select>
-        </label>
-        <p id="gallery-status" role="status">Select the galleries folder to load its SWM clips.</p>
+        <p id="gallery-status" role="status">Open this page using start-gallery.bat.</p>
       </header>
       <div id="gallery" class="gallery"></div>
     </main>
@@ -37,10 +33,43 @@
           <button type="button" class="settings-toggle" aria-expanded="false" disabled>Settings</button>
         </div>
         <section class="swarm-settings" aria-label="Swarm settings" hidden>
+          <div class="settings-actions">
+            <button type="button" class="settings-save">Save profile</button>
+            <button type="button" class="settings-load">Load profile</button>
+            <button type="button" class="settings-export">Export SWM</button>
+            <button type="button" class="settings-reset">Reset to file settings</button>
+          </div>
+          <p class="settings-status" role="status"></p>
           <div class="swarm-fields"></div>
-          <button type="button" class="settings-reset">Reset to file settings</button>
         </section>
       </article>
     </template>
+    <dialog id="profile-dialog" aria-labelledby="profile-dialog-title">
+      <form id="profile-form">
+        <h2 id="profile-dialog-title"></h2>
+        <fieldset>
+          <label id="profile-name-row" hidden>
+            <span id="profile-name-label">Profile name</span>
+            <input id="profile-name" maxlength="80" autocomplete="off" />
+          </label>
+          <label id="profile-list-row" hidden>
+            Profile
+            <select id="profile-list"></select>
+          </label>
+          <label id="profile-update-row" hidden>
+            <input type="checkbox" id="profile-update" />
+            Use this clip’s current settings
+          </label>
+          <p id="profile-confirm" hidden></p>
+          <div class="settings-actions">
+            <button id="profile-submit" type="submit"></button>
+            <button id="profile-edit" type="button" hidden>Edit profile</button>
+            <button id="profile-delete" type="button" hidden>Delete profile</button>
+          </div>
+        </fieldset>
+        <p id="profile-status" role="status"></p>
+        <button id="profile-cancel" type="button">Cancel</button>
+      </form>
+    </dialog>
   </body>
 </html>
