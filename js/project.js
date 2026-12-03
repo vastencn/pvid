@@ -132,6 +132,37 @@
     });
   }
 
+  function readSettings(values) {
+    const settings = { ...state.defaults };
+    for (const [key, fallback] of Object.entries(state.defaults)) {
+      const value = values[key];
+      if (value === undefined) continue;
+      const control = state.inputs[key];
+      requireProject(typeof value === typeof fallback, 'invalid setting ' + key);
+      if (typeof value === 'number') {
+        requireProject(Number.isFinite(value), 'invalid setting ' + key);
+        if (key === 'playSpeed') requireProject(value >= 0.01 && value <= 100, 'playback speed');
+        if (control?.type === 'number' || control?.type === 'range')
+          requireProject(
+            value >= Number(control.min) - 1e-5 && value <= Number(control.max) + 1e-5,
+            'out-of-range setting ' + key,
+          );
+      }
+      if (control?.tagName === 'SELECT')
+        requireProject(
+          [...control.options].some((option) => option.value === String(value)),
+          'invalid option ' + key,
+        );
+      settings[key] = value;
+    }
+    // Older projects used zero passes to turn off both cleanup and reallocation.
+    if (settings.contaminationPasses === 0 && values.postContamFill === undefined)
+      settings.postContamFill = false;
+    if (settings.contaminationPasses === 0 && values.contaminationCleanup === undefined)
+      settings.contaminationCleanup = false;
+    return settings;
+  }
+
   async function restoreData(file) {
     const header = await file.slice(0, 8).arrayBuffer();
     requireProject(
@@ -190,7 +221,6 @@
     }
 
     const { source, view } = manifest;
-    const settings = { ...state.defaults };
     requireProject(
       manifest.settings && view && source?.width > 0 && source.height > 0,
       'missing project settings or media',
@@ -209,33 +239,8 @@
         (view.error === null || Number.isFinite(view.error)),
       'preview settings',
     );
-    for (const [key, fallback] of Object.entries(state.defaults)) {
-      const value = manifest.settings[key];
-      if (value === undefined) continue;
-      const control = state.inputs[key];
-      requireProject(typeof value === typeof fallback, 'invalid setting ' + key);
-      if (typeof value === 'number') {
-        requireProject(Number.isFinite(value), 'invalid setting ' + key);
-        if (key === 'playSpeed') requireProject(value >= 0.01 && value <= 100, 'playback speed');
-        if (control?.type === 'number' || control?.type === 'range')
-          requireProject(
-            value >= Number(control.min) - 1e-5 && value <= Number(control.max) + 1e-5,
-            'out-of-range setting ' + key,
-          );
-      }
-      if (control?.tagName === 'SELECT')
-        requireProject(
-          [...control.options].some((option) => option.value === String(value)),
-          'invalid option ' + key,
-        );
-      settings[key] = value;
-    }
-    // Older projects used zero passes to turn off both cleanup and reallocation.
-    if (settings.contaminationPasses === 0 && manifest.settings.postContamFill === undefined)
-      settings.postContamFill = false;
-    if (settings.contaminationPasses === 0 && manifest.settings.contaminationCleanup === undefined)
-      settings.contaminationCleanup = false;
 
+    const settings = readSettings(manifest.settings);
     const width = source.width,
       height = source.height;
     requireProject(Number.isInteger(width) && Number.isInteger(height), 'media dimensions');
@@ -522,6 +527,89 @@
     if (!loaded) throw Error($('status').textContent);
   }
 
+  async function loadProfileVideo(file, profile) {
+    if (isBusy()) throw Error('Wait for the current operation to finish');
+    const { sampling, view = {}, modifiers } = profile ?? {};
+    const speeds = sampling?.speedBytes;
+    requireProject(
+      profile?.version === 1 &&
+        profile.settings &&
+        Array.isArray(modifiers) &&
+        Array.isArray(speeds) &&
+        speeds.length > 0 &&
+        speeds.every((value) => Number.isInteger(value) && value >= 1 && value <= 255),
+      'video style profile',
+    );
+    Object.assign(state.cfg, readSettings(profile.settings));
+    state.stop = false;
+    if (
+      !(await app.video.loadVideo(file, !!view.gray, {
+        interval: sampling.interval,
+        crop: sampling.crop,
+        fitSnapshotLimit: true,
+      }))
+    )
+      throw Error($('status').textContent);
+
+    const n = state.frames.length;
+    const { w, h, bw, bh } = app.renderer.dimensions();
+    const [width, height] = state.cfg.blurMode ? [bw, bh] : [w, h];
+    const priority = [];
+    for (const modifier of modifiers) {
+      const { start, end, width: oldW, height: oldH, gzipBase64 } = modifier;
+      requireProject(
+        Number.isInteger(start) &&
+          Number.isInteger(end) &&
+          start >= 0 &&
+          start <= end &&
+          end < speeds.length &&
+          Number.isInteger(oldW) &&
+          Number.isInteger(oldH) &&
+          oldW > 0 &&
+          oldH > 0 &&
+          oldW * oldH <= 1048576,
+        'style priority map',
+      );
+      const first = Math.round((start * n) / speeds.length);
+      const last = Math.round(((end + 1) * n) / speeds.length) - 1;
+      if (first > last) continue;
+      const compressed = Uint8Array.from(atob(gzipBase64), (character) => character.charCodeAt(0));
+      const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream('gzip'));
+      const buffer = await new Response(stream).arrayBuffer();
+      requireProject(buffer.byteLength === oldW * oldH * 4, 'style priority map size');
+      const original = new Float32Array(buffer);
+      const weights = new Float32Array(width * height);
+      for (let y = 0; y < height; y++) {
+        const row = Math.floor(((y + 0.5) * oldH) / height) * oldW;
+        for (let x = 0; x < width; x++) {
+          weights[y * width + x] = original[row + Math.floor(((x + 0.5) * oldW) / width)];
+        }
+      }
+      priority.push({ start: first, end: last, weights });
+    }
+    state.frames.forEach((frame, i) => {
+      frame.speedByte = speeds[Math.floor((i * speeds.length) / n)];
+    });
+    Object.assign(state, {
+      masks: [],
+      activeMaskId: null,
+      priorityModifiers: priority,
+      playing: view.motion ?? state.playing,
+      showCenters: !!view.centers,
+      showPriorityOverlay: !!view.priority,
+      showMotionOverlay: !!view.motionFlow,
+      budgetBaseBlobs: view.baseBlobs ?? state.cfg.count,
+    });
+    if (view.brush) app.masks.restoreBrush(view.brush);
+    $('loopClip').checked = !!view.loop;
+    $('maskGhost').checked = !!view.ghost;
+    app.controls.syncInputs();
+    app.editorTimeline.syncMotion();
+    app.masks.updateMaskBarUI();
+    app.masks.rebuildThumbnailsAndSource();
+    app.timeline.selectFrame(0);
+  }
+
   async function bake() {
     if (isBusy() || !state.source) throw Error('No editable source is available to bake');
     const previous = state.bakedSWM;
@@ -576,5 +664,5 @@
     syncButtons();
   }
 
-  app.project = { save, open, load, bake, exportBake, bindControls, syncButtons };
+  app.project = { save, open, load, loadProfileVideo, bake, exportBake, bindControls, syncButtons };
 })(SwarmBaker);

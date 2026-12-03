@@ -9,10 +9,11 @@ const { spawn } = require('node:child_process');
 const { once } = require('node:events');
 const { setTimeout: delay } = require('node:timers/promises');
 
-const usage = `Usage: node headless.cjs <input> <output.swmp|output.swm> [--bake]
+const usage = `Usage: node headless.cjs <input> <output.swmp|output.swm> [--bake] [--profile <file.json>]
 
 Input can be a project (.swmp), a baked asset (.swm), an image, or a video.
 --bake refits the editable source. SWM output bakes automatically if needed.
+--profile loads a fresh video with the saved style settings and without source paint masks.
 Set SWM_BROWSER to the path of an Edge, Chrome, or Chromium executable.
 Choose a new output filename. Requires Node.js 22 or newer.`;
 
@@ -108,7 +109,7 @@ async function exportFile(client, output, size) {
   }
 }
 
-async function run(input, output, rebake) {
+async function run(input, output, rebake, styleProfile) {
   await fs.access(input);
   const format = path.extname(output).toLowerCase();
   if (format !== '.swmp' && format !== '.swm') throw Error('Output must end in .swmp or .swm');
@@ -184,7 +185,10 @@ async function run(input, output, rebake) {
     await client.send('DOM.setFileInputFiles', { nodeId, files: [input] });
     const size = await client.evaluate(`(async () => {
       const project = window.swmDemo.project;
-      await project.load(document.getElementById('headlessInput').files[0]);
+      const input = document.getElementById('headlessInput').files[0];
+      const profile = ${JSON.stringify(styleProfile ?? null)};
+      if (profile) await project.loadProfileVideo(input, profile);
+      else await project.load(input);
       if (${rebake}) await project.bake();
       if (${format === '.swm'}) {
         try {
@@ -216,10 +220,18 @@ async function main() {
     console.log(usage);
     return;
   }
-  const [input, output, option] = args;
-  if (!input || !output || args.length > 3 || (option && option !== '--bake')) throw Error(usage);
+  const [input, output, ...options] = args;
+  let rebake = false,
+    profile;
+  for (let i = 0; i < options.length; i++) {
+    if (options[i] === '--bake' && !rebake) rebake = true;
+    else if (options[i] === '--profile' && !profile && options[i + 1]) {
+      profile = JSON.parse(await fs.readFile(options[++i], 'utf8'));
+    } else throw Error(usage);
+  }
+  if (!input || !output) throw Error(usage);
   if (typeof WebSocket === 'undefined') throw Error('Node.js 22 or newer is required');
-  await run(path.resolve(input), path.resolve(output), option === '--bake');
+  await run(path.resolve(input), path.resolve(output), rebake, profile);
 }
 
 main().catch((error) => {

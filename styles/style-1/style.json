@@ -1,0 +1,5 @@
+{
+  "version": 1,
+  "title": "Style 1",
+  "profiles": ["1A.json", "1B.json", "1C.json", "1D.json", "1E.json", "1F.json", "1G.json"]
+}

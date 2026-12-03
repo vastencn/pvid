@@ -264,9 +264,11 @@
     });
   }
 
+  const maxSnapshots = 240;
+
   function frameCount(duration, interval) {
     const count = Math.max(1, Math.ceil((duration * 1000) / interval - 1e-7));
-    if (count > 240) throw Error('More than 240 snapshots. Increase the interval.');
+    if (count > maxSnapshots) throw Error('More than 240 snapshots. Increase the interval.');
     return count;
   }
 
@@ -474,7 +476,7 @@
 
   async function loadVideo(file, forceGray = null, options = {}) {
     if (!file || state.baking || state.extracting) return false;
-    const interval = options.interval ?? Math.round(Number($('interval').value) * 1000);
+    let interval = options.interval ?? Math.round(Number($('interval').value) * 1000);
     if (!Number.isFinite(interval) || interval < 50 || interval > 3600000) {
       app.controls.status('Snapshot interval must be 0.05–3600 seconds.');
       return false;
@@ -503,6 +505,8 @@
           !video.videoHeight
         )
           throw Error('Video duration or dimensions unavailable');
+        if (options.fitSnapshotLimit)
+          interval = Math.max(interval, Math.ceil((video.duration * 1000) / maxSnapshots));
         const n = frameCount(video.duration, interval);
         const full = app.crop.fullRegion(video.videoWidth, video.videoHeight);
         const previous = (sameClip && state.videoCrop) || full;

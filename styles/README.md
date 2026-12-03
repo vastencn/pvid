@@ -1,0 +1,21 @@
+# Batch baking galleries
+
+Use Node.js 22 or newer and Edge or Chrome. The batch command uses V2’s own video import, baker, and SWM6 exporter in a headless browser.
+
+```powershell
+npm run bake:gallery -- vids/stacking.mp4 --style 1 --jobs 3
+```
+
+Style 1 contains seven profiles, 1A through 1G. Each stores the project’s bake and render settings, snapshot interval, playback timing, and priority modifiers. The baker maps priority weights and frame ranges onto the new clip. Hand-painted masks and frame paint stay with the original project. When a long clip would exceed 240 snapshots, the run increases its snapshot interval to fit.
+
+A successful run publishes its SWMs and manifest to the next numbered folder under `galleries`. Open the gallery using [start-gallery.bat](../start-gallery.bat) and select the numbered gallery. A failed batch leaves the published galleries intact.
+
+To extract a single profile or create a new pack, use the original editable video projects as input.
+
+```powershell
+node scripts/bake-gallery.cjs export-profile path/to/project.swmp profile.json
+node scripts/bake-gallery.cjs pack 2 path/to/first.swmp path/to/second.swmp
+npm run bake:gallery -- path/to/video.mp4 --style 1 --style 2
+```
+
+The style packs and scripts are versioned. Videos, editable projects, comparison images, and baked gallery files live in the local workspace.

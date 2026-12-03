@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "bake:gallery": "node scripts/bake-gallery.cjs",
     "dev": "vite",
     "start": "vite --open /gallery.html"
   },

@@ -53,12 +53,19 @@ function revisionOf(bytes) {
 }
 
 async function catalog(directory) {
-  const children = await readdir(directory, { withFileTypes: true });
-  const directories = ['', ...children.filter((item) => item.isDirectory()).map((item) => item.name)];
+  const children = await readdir(directory, { withFileTypes: true }).catch((error) => {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  });
+  if (!children) return [];
+  const directories = [
+    '',
+    ...children.filter((item) => item.isDirectory() && !item.name.startsWith('.')).map((item) => item.name),
+  ];
   const galleries = await Promise.all(
     directories.map(async (id) => {
       const base = join(directory, id);
-      const title = id ? label(id) : 'Galleries';
+      const title = /^\d+$/.test(id) ? 'Gallery ' + id : id ? label(id) : 'Galleries';
       try {
         let manifest;
         try {
@@ -102,9 +109,10 @@ async function catalog(directory) {
       }
     }),
   );
-  return galleries
-    .filter(Boolean)
-    .sort((a, b) => a.title.localeCompare(b.title, undefined, { numeric: true }));
+  return galleries.filter(Boolean).sort((a, b) => {
+    const number = (id) => (id === 'gallery-one' ? 1 : /^\d+$/.test(id) ? Number(id) : Infinity);
+    return number(a.id) - number(b.id) || a.title.localeCompare(b.title, undefined, { numeric: true });
+  });
 }
 
 function profileStore(file) {
