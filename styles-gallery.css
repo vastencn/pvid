@@ -74,10 +74,34 @@ h1 {
   padding: 0.75rem 1rem;
 }
 
+.clip-info {
+  min-width: 0;
+}
+
 .clip h2 {
   margin: 0;
   font-size: 1rem;
   font-weight: 600;
+}
+
+.clip-specs:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.85rem;
+  margin: 0.4rem 0 0;
+  color: #b8c0cf;
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.clip-specs div {
+  display: flex;
+  gap: 0.3rem;
+}
+
+.clip-specs dd {
+  margin: 0;
+  color: #f3f4f6;
 }
 
 .clip-status {
@@ -110,6 +134,24 @@ select {
   position: absolute;
   bottom: 0.75rem;
   left: 0.75rem;
+}
+
+button.clip-home {
+  position: absolute;
+  inset: 0.75rem 0.75rem auto auto;
+  display: grid;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  place-items: center;
+  border-color: #dcb95b;
+  border-radius: 50%;
+  color: #17140b;
+  background: #f2cd6f;
+}
+
+button.clip-home:hover {
+  background: #ffe7a3;
 }
 
 button {

@@ -26,10 +26,35 @@
         <div class="preview">
           <canvas></canvas>
           <p class="clip-status" role="status">Loading…</p>
+          <button type="button" class="clip-home" title="Reset camera" disabled>
+            <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path fill="currentColor" d="M12 3 2 11h3v9h5v-6h4v6h5v-9h3z" />
+            </svg>
+          </button>
           <button type="button" class="clip-play" disabled>Play</button>
         </div>
         <div class="clip-heading">
-          <h2></h2>
+          <div class="clip-info">
+            <h2></h2>
+            <dl class="clip-specs" hidden>
+              <div>
+                <dt>Size</dt>
+                <dd data-spec="size"></dd>
+              </div>
+              <div>
+                <dt>Swarms</dt>
+                <dd data-spec="swarms"></dd>
+              </div>
+              <div>
+                <dt>Frames</dt>
+                <dd data-spec="frames"></dd>
+              </div>
+              <div>
+                <dt>Length</dt>
+                <dd data-spec="length"></dd>
+              </div>
+            </dl>
+          </div>
           <button type="button" class="settings-toggle" aria-expanded="false" disabled>Settings</button>
         </div>
         <section class="swarm-settings" aria-label="Swarm settings" hidden>

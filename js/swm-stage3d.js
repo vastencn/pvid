@@ -10,6 +10,7 @@ globalThis.SWMContainer = (() => {
     onChange = () => {},
     isBusy = () => false,
     scopedKeys = false,
+    rightDrag = false,
   }) {
     const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
     const baseDistance = 2;
@@ -224,6 +225,34 @@ globalThis.SWMContainer = (() => {
           'input, textarea, select, button, summary, [contenteditable]:not([contenteditable="false"])',
         );
       let drag = null;
+      let motionFrame, lastMove;
+
+      function driveMovement(now) {
+        motionFrame = undefined;
+        if (!drag || !keys.size || unavailable()) {
+          lastMove = undefined;
+          return;
+        }
+        if (lastMove !== undefined) step(Math.min((now - lastMove) / 1000, 0.1));
+        lastMove = now;
+        motionFrame = requestAnimationFrame(driveMovement);
+      }
+
+      function endDrag() {
+        drag = null;
+        if (!rightDrag) return;
+        keys.clear();
+        cancelAnimationFrame(motionFrame);
+        motionFrame = lastMove = undefined;
+      }
+
+      if (rightDrag) {
+        listen(canvas, 'contextmenu', (event) => event.preventDefault());
+        listen(window, 'mouseup', (event) => {
+          if (event.button === 2) endDrag();
+        });
+        controls.signal.addEventListener('abort', endDrag, { once: true });
+      }
 
       listen(window, 'keydown', (event) => {
         if (
@@ -236,6 +265,17 @@ globalThis.SWMContainer = (() => {
           (!locked() && typing(event.target))
         )
           return;
+        if (rightDrag) {
+          if (event.code === 'Escape') {
+            endDrag();
+            return;
+          }
+          if (!drag || !/^Key[WASD]$/.test(event.code)) return;
+          event.preventDefault();
+          keys.add(event.code);
+          if (motionFrame === undefined) motionFrame = requestAnimationFrame(driveMovement);
+          return;
+        }
         if (event.code === 'KeyH') reset();
         if (!movementKeys.has(event.code)) return;
         if (event.code === 'Space') event.preventDefault();
@@ -244,7 +284,7 @@ globalThis.SWMContainer = (() => {
       listen(window, 'keyup', (event) => keys.delete(event.code));
       listen(window, 'blur', () => {
         keys.clear();
-        drag = null;
+        endDrag();
       });
       listen(document, 'focusin', (event) => {
         if (!locked() && (typing(event.target) || (scopedKeys && event.target !== canvas))) keys.clear();
@@ -265,7 +305,8 @@ globalThis.SWMContainer = (() => {
           look(event.movementX, event.movementY);
       });
       listen(canvas, 'pointerdown', (event) => {
-        if (event.button !== 0 || locked() || unavailable() || drag) return;
+        if (event.button !== (rightDrag ? 2 : 0) || locked() || unavailable() || drag) return;
+        if (rightDrag) event.preventDefault();
         canvas.focus({ preventScroll: true });
         canvas.setPointerCapture(event.pointerId);
         drag = {
@@ -278,6 +319,10 @@ globalThis.SWMContainer = (() => {
       });
       listen(canvas, 'pointermove', (event) => {
         if (!drag || drag.id !== event.pointerId || locked() || unavailable()) return;
+        if (rightDrag && !(event.buttons & 2)) {
+          endDrag();
+          return;
+        }
         const dx = event.clientX - drag.x,
           dy = event.clientY - drag.y;
         if (!drag.moved && Math.hypot(dx, dy) <= 4) return;
@@ -288,8 +333,8 @@ globalThis.SWMContainer = (() => {
       });
       listen(canvas, 'pointerup', (event) => {
         if (drag?.id !== event.pointerId) return;
-        const click = !drag.moved && !drag.touch && !unavailable();
-        drag = null;
+        const click = !rightDrag && !drag.moved && !drag.touch && !unavailable();
+        endDrag();
         if (click) {
           try {
             canvas.requestPointerLock?.()?.catch(() => {});
@@ -300,20 +345,25 @@ globalThis.SWMContainer = (() => {
       });
       for (const name of ['pointercancel', 'lostpointercapture']) {
         listen(canvas, name, (event) => {
-          if (drag?.id === event.pointerId) drag = null;
+          if (drag?.id === event.pointerId) endDrag();
         });
       }
       listen(
         canvas,
         'wheel',
         (event) => {
-          if ((!locked() && document.activeElement !== canvas) || unavailable() || !event.deltaY) return;
+          if (rightDrag || (!locked() && document.activeElement !== canvas) || unavailable() || !event.deltaY)
+            return;
           event.preventDefault();
           move(-Math.sign(event.deltaY) * 0.28, 0, 0);
         },
         { passive: false },
       );
-      if (home) listen(home, 'click', reset);
+      if (home)
+        listen(home, 'click', () => {
+          if (rightDrag) endDrag();
+          reset();
+        });
       changed();
     }
 

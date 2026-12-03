@@ -1,8 +1,8 @@
 // Browse the local Vite gallery and play selected SWM files.
 import './swm-player.js';
+import './swm-stage3d.js';
 import { galleryRequest } from './gallery-client.js';
 import { mountSettings } from './swm-gallery-settings.js';
-('use strict');
 
 (() => {
   const gallery = document.getElementById('gallery');
@@ -12,6 +12,8 @@ import { mountSettings } from './swm-gallery-settings.js';
   let active = [];
   let groups = [];
   let loadId = 0;
+  const formatNumber = new Intl.NumberFormat();
+  const formatSeconds = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
 
   async function fetchFile(url) {
     const response = await fetch(url);
@@ -37,20 +39,24 @@ import { mountSettings } from './swm-gallery-settings.js';
     return program;
   }
 
-  function mountClip({ title, clip, asset, error }, index) {
+  function mountClip({ title, clip, asset, size, error }, index) {
     const tile = template.content.firstElementChild.cloneNode(true);
     const preview = tile.querySelector('.preview');
     const canvas = tile.querySelector('canvas');
     const message = tile.querySelector('.clip-status');
     const button = tile.querySelector('.clip-play');
+    const home = tile.querySelector('.clip-home');
     tile.querySelector('h2').textContent = title;
     canvas.setAttribute('aria-label', title + ' particle preview');
+    canvas.title = 'Hold right mouse button to look around. Use WASD to move.';
+    home.setAttribute('aria-label', 'Reset camera for ' + title);
     gallery.append(tile);
 
-    let gl, observer, raf;
+    let gl, observer, raf, camera;
     function dispose() {
       cancelAnimationFrame(raf);
       observer?.disconnect();
+      camera?.dispose();
       gl?.getExtension('WEBGL_lose_context')?.loseContext();
     }
     try {
@@ -64,18 +70,29 @@ import { mountSettings } from './swm-gallery-settings.js';
       gl.clearColor(0, 0, 0, 1);
       preview.style.aspectRatio = asset.width + ' / ' + asset.height;
 
-      const style = { ...asset.config };
+      const style = { fov: 50, ...asset.config };
       const dims = { w: canvas.width, h: canvas.height };
       const duration = asset.duration;
       let time = 0;
       let start;
+      camera = SWMContainer.createCamera({
+        cfg: style,
+        getCanvas: () => canvas,
+        getHome: () => home,
+        onChange: () => {
+          if (raf === undefined) render();
+        },
+        scopedKeys: true,
+        rightDrag: true,
+      });
       function setButton(action) {
         button.textContent = action;
         button.setAttribute('aria-label', action + ' ' + title);
       }
       function render() {
         gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-        swarm.draw(asset, SWMPlayer.cursorAt(asset, time), style, dims, asset.gray, time);
+        const projection = camera.matrices(dims.w, dims.h, true);
+        swarm.draw(asset, SWMPlayer.cursorAt(asset, time), style, dims, asset.gray, time, projection);
       }
       function resize() {
         const scale = Math.min(window.devicePixelRatio || 1, 2);
@@ -112,11 +129,21 @@ import { mountSettings } from './swm-gallery-settings.js';
       };
 
       resize();
+      camera.bindControls();
       observer = new ResizeObserver(resize);
       observer.observe(preview);
       mountSettings(tile, title, asset.config, style, render, 'swarm-settings-' + index, clip);
+      for (const [key, value] of Object.entries({
+        size: formatNumber.format(size) + ' B',
+        swarms: formatNumber.format(asset.config.count),
+        frames: formatNumber.format(asset.frames.length),
+        length: formatSeconds.format(duration) + ' s',
+      }))
+        tile.querySelector('[data-spec="' + key + '"]').textContent = value;
+      tile.querySelector('.clip-specs').hidden = false;
       message.hidden = true;
       button.disabled = false;
+      home.disabled = false;
       setButton('Play');
       return dispose;
     } catch (failure) {
@@ -134,7 +161,8 @@ import { mountSettings } from './swm-gallery-settings.js';
       const clips = await Promise.all(
         entries.map(async ({ title, clip, read }) => {
           try {
-            return { title, clip, asset: SWMPlayer.parseSWM(await read()) };
+            const bytes = await read();
+            return { title, clip, asset: SWMPlayer.parseSWM(bytes), size: bytes.byteLength };
           } catch (error) {
             return { title, error };
           }
