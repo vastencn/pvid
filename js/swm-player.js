@@ -166,6 +166,26 @@ ${SWARM_BODY}
     return previous >= span ? previous : Math.min(phase, end - 1);
   }
 
+  function timingFor(frameSpeeds, interval, playSpeed) {
+    const nf = frameSpeeds.length;
+    const frameRates = new Float64Array(nf);
+    const frameTimes = new Float64Array(nf + 1);
+    const uniform = frameSpeeds.every((speed) => speed === frameSpeeds[0]);
+    for (let j = 0; j < nf; j++) {
+      const rate = frameSpeeds[j] * 0.1 * playSpeed;
+      frameTimes[j + 1] = uniform
+        ? ((j + 1) * interval) / 1000 / rate
+        : frameTimes[j] + interval / 1000 / rate;
+      if (interval > 0) frameRates[j] = 1 / (frameTimes[j + 1] - frameTimes[j]);
+    }
+    return {
+      frameRates,
+      frameTimes,
+      duration: frameTimes[Math.max(0, nf - 1)],
+      totalDuration: frameTimes[nf],
+    };
+  }
+
   function parseSWM(bytes) {
     const a = ArrayBuffer.isView(bytes)
       ? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)
@@ -262,25 +282,7 @@ ${SWARM_BODY}
     next.depthSpread = depth > 0 || Object.is(depth, -0) ? clamp(Math.abs(depth), 0, 10) : 2.2;
     next.blurRadius = 0;
     const frameSpeeds = a.slice(100, 100 + nf);
-    const frameRates = new Float64Array(nf);
-    const frameTimes = new Float64Array(nf + 1);
-    const baseSec = dt / 1000;
-    const globalSpeed = next.playSpeed;
-    let uniformSpeed = true;
-    for (let j = 0; j < nf; j++) {
-      const byte = frameSpeeds[j];
-      if (!byte) throw Error('Invalid SWM6 frame speed');
-      uniformSpeed &&= byte === frameSpeeds[0];
-    }
-    for (let j = 0; j < nf; j++) {
-      const byte = frameSpeeds[j];
-      const localSpeed = byte * 0.1 * globalSpeed;
-      // Exact uniform boundaries keep ordinary 1× exports on the source snapshot grid.
-      frameTimes[j + 1] = uniformSpeed
-        ? ((j + 1) * dt) / 1000 / localSpeed
-        : frameTimes[j] + baseSec / localSpeed;
-      if (baseSec > 0) frameRates[j] = 1 / (frameTimes[j + 1] - frameTimes[j]);
-    }
+    if (frameSpeeds.includes(0)) throw Error('Invalid SWM6 frame speed');
     let off = 100 + nf;
     const frames = [];
     for (let j = 0; j < nf; j++) {
@@ -309,11 +311,8 @@ ${SWARM_BODY}
     return {
       frames,
       interval: dt,
-      duration: frameTimes[Math.max(0, nf - 1)],
-      totalDuration: frameTimes[nf],
+      ...timingFor(frameSpeeds, dt, next.playSpeed),
       frameSpeeds,
-      frameRates,
-      frameTimes,
       gray,
       config: next,
       width: w,
@@ -860,6 +859,7 @@ ${SWARM_BODY}
   return {
     parseSWM,
     cursorAt,
+    timingFor,
     createSwarm,
     createInstances,
     createNativeSwarm,

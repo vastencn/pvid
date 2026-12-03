@@ -8,8 +8,74 @@
   const { cfg } = state;
 
   const { $, clamp, yieldUI } = app.util;
+  let sourceTiming;
+
+  function timing() {
+    const asset = state.playbackAsset;
+    if (asset?.interval) return asset;
+    const { frames, clipInterval } = state;
+    if (frames.length < 2) return null;
+    if (
+      sourceTiming?.frames !== frames ||
+      sourceTiming.interval !== clipInterval ||
+      sourceTiming.speed !== cfg.playSpeed
+    ) {
+      const speeds = Uint8Array.from(frames, (frame) => frame.speedByte ?? 10);
+      const edited = cfg.playSpeed !== 1 || speeds.some((speed) => speed !== 10);
+      sourceTiming = {
+        frames,
+        interval: clipInterval,
+        speed: cfg.playSpeed,
+        value: edited ? { frames, ...SWMPlayer.timingFor(speeds, clipInterval, cfg.playSpeed) } : null,
+      };
+    }
+    return sourceTiming.value;
+  }
+
+  function frameSpeed(i) {
+    return state.playbackAsset?.frameSpeeds[i] ?? state.frames[i]?.speedByte ?? 10;
+  }
+
+  function setFrameSpeeds(changes) {
+    if (state.baking || state.extracting || state.frames.length < 2) return;
+    const previous = timing();
+    const duration = clipDuration();
+    const index = Math.min(
+      state.frames.length - 1,
+      Math.floor(
+        previous
+          ? SWMPlayer.cursorAt(previous, state.clipPosition)
+          : (state.clipPosition * 1000) / state.clipInterval,
+      ),
+    );
+    const start = frameTime(index);
+    const span = frameTime(index + 1) - start;
+    const fraction = span > 0 ? clamp((state.clipPosition - start) / span, 0, 1) : 0;
+
+    const speeds = Uint8Array.from(state.frames, (_, i) => frameSpeed(i));
+    let changed = false;
+    for (const [i, speed] of changes) {
+      if (!state.frames[i] || !Number.isInteger(speed) || speed < 1 || speed > 255 || speeds[i] === speed)
+        continue;
+      speeds[i] = state.frames[i].speedByte = speed;
+      changed = true;
+    }
+    if (!changed) return;
+    app.swm.updateBakedTiming(speeds);
+    sourceTiming = null;
+    const nextStart = frameTime(index);
+    state.clipPosition =
+      duration > 0 && state.clipPosition >= duration
+        ? clipDuration()
+        : nextStart + (frameTime(index + 1) - nextStart) * fraction;
+    state.lastClock = 0;
+    state.dirty = true;
+    updateClipUI();
+    app.editorTimeline?.renderTracks();
+  }
 
   function clearClip(resetMasks = false) {
+    sourceTiming = null;
     state.intervalCache = null;
     app.swm.setBaked(null);
     state.bakedGroups = cfg.updateGroups;
@@ -45,8 +111,8 @@
   }
 
   function clipDuration() {
-    const asset = state.playbackAsset;
-    if (asset?.interval) return asset.totalDuration;
+    const playback = timing();
+    if (playback) return playback.totalDuration;
     if (app.editorTimeline && state.videoDuration) return state.videoDuration;
     return (state.frames.length * state.clipInterval) / 1000;
   }
@@ -83,7 +149,7 @@
 
   function frameTime(i) {
     if (i >= state.frames.length) return clipDuration();
-    return state.playbackAsset?.frameTimes[i] ?? state.frames[i]?.at ?? clipDuration();
+    return timing()?.frameTimes[i] ?? state.frames[i]?.at ?? clipDuration();
   }
 
   function selectFrame(i, position = frameTime(i), keepPlaying = false) {
@@ -141,9 +207,9 @@
 
   function applyTimeline() {
     if (!state.frames.length) return;
-    const asset = state.playbackAsset;
-    const q = asset?.interval
-      ? SWMPlayer.cursorAt(asset, state.clipPosition)
+    const playback = timing();
+    const q = playback
+      ? SWMPlayer.cursorAt(playback, state.clipPosition)
       : (state.clipPosition * 1000) / state.clipInterval;
     const i = Math.min(state.frames.length - 1, q | 0);
     if (app.editorTimeline ? !state.playbackAsset : state.frames.some((f) => !f.data)) {
@@ -365,6 +431,8 @@
     clearClip,
     clipDuration,
     frameTime,
+    frameSpeed,
+    setFrameSpeeds,
     updateClipUI,
     selectFrame,
     applyTimeline,

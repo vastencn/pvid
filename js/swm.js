@@ -161,6 +161,16 @@
     return state.bakedSWM && state.playbackAsset?.gray === gray ? state.bakedSWM : encode(gray);
   }
 
+  function updateBakedTiming(frameSpeeds) {
+    const asset = state.playbackAsset;
+    if (!asset) return;
+    const bytes = state.bakedSWM.slice();
+    bytes.set(frameSpeeds, 100);
+    Object.assign(asset, SWMPlayer.timingFor(frameSpeeds, asset.interval, asset.config.playSpeed));
+    asset.frameSpeeds = frameSpeeds;
+    state.bakedSWM = bytes;
+  }
+
   function decode(buffer, asset = read(buffer)) {
     const frames = unpackAssetFrames(asset);
     const { interval, gray, width: w, height: h, renderHeight: rh } = asset;
@@ -232,5 +242,6 @@
     editorPlayback,
     setBaked,
     exportBytes,
+    updateBakedTiming,
   };
 })(SwarmBaker);

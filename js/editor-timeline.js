@@ -143,8 +143,8 @@
       settings.onclick = openSettings;
       header.append(settings);
     }
-    const heading = document.createElement('button');
-    heading.type = 'button';
+    const heading = document.createElement(action ? 'button' : 'span');
+    if (action) heading.type = 'button';
     heading.className = 'editor-track-name';
     heading.textContent = label;
     heading.onclick = action;
@@ -234,6 +234,7 @@
     maskButtons = [];
     priorityTrack = null;
     motionTrack = null;
+    if (frames.length < 2) app.editorSpeedTrack.clear();
     if (!frames.length && !state.singleColorImg) return;
     const label = frames.length ? (state.videoFile ? 'Source video' : 'Particle clip') : 'Source image';
     const track = createTrack(label, () => chooseSource(state.selected), true);
@@ -255,6 +256,12 @@
       const button = createSpan('editor-keyframe', 'Image', 0, 1, () => chooseSource(0));
       track.body.append(button);
       frameButtons = [button];
+    }
+    if (frames.length >= 2) {
+      const { heading, body } = createTrack('Speed');
+      heading.title =
+        'Drag up to lengthen a frame. Shift-click to select a range, or Ctrl-click to select individual frames.';
+      app.editorSpeedTrack.mount(body, frames, position);
     }
     if (state.source || state.singleColorImg || frames[0]?.imgColor) {
       const openSettings = (event) => app.controls.togglePriorityModal(undefined, event.currentTarget);
@@ -323,7 +330,7 @@
       app.timeline.clipDuration(),
       !!state.singleColorImg,
       masks.map((m) => [m.id, m.start, m.end]),
-      frames.map((f) => [!!f.thumb, !!f.data, !!f.paint]),
+      frames.map((f, i) => [!!f.thumb, !!f.data, !!f.paint, app.timeline.frameSpeed(i)]),
     ]);
     if (frames !== renderedFrames || state.playbackAsset !== renderedAsset || signature !== trackSignature) {
       renderedFrames = frames;
