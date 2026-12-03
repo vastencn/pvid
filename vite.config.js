@@ -9,6 +9,8 @@ export default defineConfig({
     fs: {
       deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/.gallery-data/**', '**/projects/**'],
     },
-    watch: { ignored: ['**/.gallery-data/**', '**/exports/**', '**/projects/**'] },
+    watch: {
+      ignored: ['**/.gallery-data/**', '**/exports/**', '**/projects/**', '**/galleries/**', '**/vids/**'],
+    },
   },
 });

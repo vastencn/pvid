@@ -89,9 +89,9 @@ export function mountSettings(tile, title, config, style, redraw, id, clip, revi
     snapshot: () => galleryStyle(style),
     snapshotTiming: timing.snapshot,
     currentRevision: () => revision,
-    acceptUpdate(saved, frameSpeeds) {
+    async acceptUpdate(saved, frameSpeeds) {
       revision = saved.revision;
-      timing.accept(frameSpeeds);
+      await timing.accept(frameSpeeds, saved);
       Object.assign(config, saved.settings);
       apply(saved.settings);
     },

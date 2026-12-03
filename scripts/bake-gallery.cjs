@@ -103,15 +103,15 @@ async function publish(galleries, staging, manifest) {
   }
 }
 
-async function bakeGallery(input, styles, jobs) {
+async function bakeGallery(input, styles, jobs, { outputRoot = root, onProgress = () => {} } = {}) {
   const video = path.resolve(input);
   await fs.access(video);
-  const profiles = (await Promise.all(styles.map(readPack))).flat();
+  const profiles = (await Promise.all(styles.map((id) => readPack(styleId(id))))).flat();
   if (new Set(profiles.map(({ id }) => id)).size !== profiles.length) throw Error('Duplicate profile IDs.');
-  const target = path.join(root, 'galleries');
+  const target = path.join(outputRoot, 'galleries');
   await fs.mkdir(target, { recursive: true });
   const galleries = await fs.realpath(target);
-  if (galleries !== path.join(await fs.realpath(root), 'galleries'))
+  if (galleries !== path.join(await fs.realpath(outputRoot), 'galleries'))
     throw Error('The galleries directory must be inside this project.');
   const staging = await fs.mkdtemp(path.join(galleries, '.bake-'));
   const source = path.basename(video, path.extname(video));
@@ -127,7 +127,9 @@ async function bakeGallery(input, styles, jobs) {
           const profile = profiles[index];
           const output = path.join(staging, clips[index].src);
           try {
-            console.log('Baking ' + profile.id + ' · ' + profile.title);
+            const label = clips[index].title;
+            onProgress({ index: index + 1, total: profiles.length, label });
+            console.log('Baking ' + label);
             await bake(video, output, profile.input);
             const asset = globalThis.SWMPlayer.parseSWM(await fs.readFile(output));
             if (!asset.frames.some((frame) => frame.some((word, i) => i % 2 && word & 255)))
@@ -139,8 +141,14 @@ async function bakeGallery(input, styles, jobs) {
       }),
     );
     if (failure) throw failure;
-    const output = await publish(galleries, staging, { source, styles, clips });
+    const output = await publish(galleries, staging, {
+      source,
+      sourceFile: path.basename(video),
+      styles,
+      clips,
+    });
     console.log('Published ' + path.relative(root, output) + ' with ' + clips.length + ' SWM files.');
+    return path.basename(output);
   } finally {
     // Remove only the private staging directory and files created by this run.
     if (path.dirname(staging) === galleries && path.basename(staging).startsWith('.bake-'))
@@ -168,7 +176,10 @@ async function main([input, ...args]) {
   await bakeGallery(input, [...new Set(styles.length ? styles : ['1'])], jobs);
 }
 
-main(process.argv.slice(2)).catch((error) => {
-  console.error(error.message);
-  process.exitCode = 1;
-});
+module.exports = { bakeGallery };
+if (require.main === module) {
+  main(process.argv.slice(2)).catch((error) => {
+    console.error(error.message);
+    process.exitCode = 1;
+  });
+}

@@ -271,6 +271,33 @@ h1 {
   content: '';
 }
 
+.timeline-trim-shade {
+  position: absolute;
+  z-index: 1;
+  inset: 0 0 0 var(--trim-end, 100%);
+  background: #0d101bbb;
+  pointer-events: none;
+}
+
+button.timeline-end {
+  position: absolute;
+  z-index: 3;
+  top: 0;
+  left: var(--trim-end, 100%);
+  display: grid;
+  width: 17px;
+  height: 2rem;
+  padding: 0;
+  place-items: center;
+  border: 1px solid #ffbda8;
+  border-radius: 3px;
+  background: #613c36;
+  color: #fff;
+  transform: translateX(-50%);
+  cursor: ew-resize;
+  touch-action: none;
+}
+
 .timeline-actions {
   margin-top: 0.7rem;
   flex-wrap: wrap;
@@ -465,7 +492,8 @@ button.settings-export:hover {
   font-size: 0.85rem;
 }
 
-#profile-dialog {
+#profile-dialog,
+#rebake-dialog {
   box-sizing: border-box;
   width: min(26rem, calc(100% - 2rem));
   padding: 1.25rem;
@@ -475,11 +503,13 @@ button.settings-export:hover {
   color: inherit;
 }
 
-#profile-dialog::backdrop {
+#profile-dialog::backdrop,
+#rebake-dialog::backdrop {
   background: #070a12ae;
 }
 
-#profile-dialog h2 {
+#profile-dialog h2,
+#rebake-dialog h2 {
   margin: 0 0 1rem;
   font-size: 1.2rem;
 }
@@ -522,6 +552,71 @@ button.settings-export:hover {
 
 @media (max-width: 42rem) {
   .gallery {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.source-editor:not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(150px, 280px) minmax(0, 1fr);
+  align-items: center;
+  gap: 1rem;
+  margin-bottom: 1rem;
+  padding: 1rem;
+  border: 1px solid #303744;
+  border-radius: 10px;
+  background: #171b22;
+}
+.source-editor video {
+  width: 100%;
+  max-height: 160px;
+  background: #090a0d;
+}
+.source-editor h2 {
+  margin: 0 0 0.4rem;
+}
+.source-status {
+  margin: 0 0 0.4rem;
+  overflow-wrap: anywhere;
+}
+.source-timeline label,
+.source-range {
+  display: grid;
+  grid-template-columns: 5.25rem minmax(0, 1fr) 5.25rem;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 1.75rem;
+  font-size: 0.85rem;
+}
+.source-timeline input {
+  width: 100%;
+  margin: 0;
+  accent-color: #ffd46b;
+}
+.source-timeline output {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.source-range span {
+  grid-column: 2;
+  height: 0.4rem;
+  border-radius: 4px;
+  background: linear-gradient(
+    to right,
+    #424956 var(--start),
+    #ffd46b var(--start) var(--end),
+    #424956 var(--end)
+  );
+}
+.source-crop {
+  margin-top: 0.4rem;
+}
+#rebake-dialog progress {
+  display: block;
+  width: 100%;
+  margin: 0.75rem 0;
+}
+@media (max-width: 650px) {
+  .source-editor:not([hidden]) {
     grid-template-columns: minmax(0, 1fr);
   }
 }

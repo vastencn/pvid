@@ -4,12 +4,14 @@ import './swm-stage3d.js';
 import { galleryRequest } from './gallery-client.js';
 import { mountSettings } from './swm-gallery-settings.js';
 import { mountTimeline } from './gallery-timeline.js';
+import { mountSourceEditor } from './gallery-source.js';
 
 (() => {
   const gallery = document.getElementById('gallery');
   const status = document.getElementById('gallery-status');
   const template = document.getElementById('clip-template');
   const choice = document.getElementById('gallery-choice');
+  const sourceEditor = mountSourceEditor(initialize);
   let active = [];
   let groups = [];
   let loadId = 0;
@@ -20,6 +22,12 @@ import { mountTimeline } from './gallery-timeline.js';
     const response = await fetch(url);
     if (!response.ok) throw Error('HTTP ' + response.status);
     return response;
+  }
+
+  async function fetchAsset(clip) {
+    const query = new URLSearchParams({ clip });
+    const response = await fetchFile('/api/gallery/asset?' + query);
+    return { bytes: await response.arrayBuffer(), revision: response.headers.get('ETag') };
   }
 
   function compileProgram(gl) {
@@ -80,6 +88,8 @@ import { mountTimeline } from './gallery-timeline.js';
       let start;
       let looping = false;
       let ended = false;
+      let endFrame = asset.frames.length;
+      const previewEnd = () => asset.frameTimes[endFrame];
       let savedTiming = { frameSpeeds: asset.frameSpeeds, playSpeed: asset.config.playSpeed };
       const dots = tile.querySelector('[data-spec="dots"]');
       const length = tile.querySelector('[data-spec="length"]');
@@ -101,7 +111,8 @@ import { mountTimeline } from './gallery-timeline.js';
       function render() {
         gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
         const projection = camera.matrices(dims.w, dims.h, true);
-        swarm.draw(asset, SWMPlayer.cursorAt(asset, time), style, dims, asset.gray, time, projection);
+        const cursor = Math.min(endFrame - 1, SWMPlayer.cursorAt(asset, time));
+        swarm.draw(asset, cursor, style, dims, asset.gray, time, projection);
         const totalDots = asset.config.count * (1 + style.inner + style.outer);
         if (totalDots !== dotCount) {
           dotCount = totalDots;
@@ -124,7 +135,7 @@ import { mountTimeline } from './gallery-timeline.js';
       }
       function draw(now) {
         const elapsed = Math.max(0, (now - start) / 1000);
-        const duration = asset.totalDuration;
+        const duration = previewEnd();
         time = looping ? elapsed % duration : duration ? Math.min(duration, elapsed) : elapsed;
         render();
         if (!looping && duration && time >= duration) {
@@ -134,7 +145,7 @@ import { mountTimeline } from './gallery-timeline.js';
         } else raf = requestAnimationFrame(draw);
       }
       function seek(value) {
-        time = Math.min(asset.totalDuration, Math.max(0, value));
+        time = Math.min(previewEnd(), Math.max(0, value));
         ended = false;
         if (raf === undefined) setButton('Play');
         else start = performance.now() - time * 1000;
@@ -153,7 +164,7 @@ import { mountTimeline } from './gallery-timeline.js';
           frameSpeeds.every((speed, i) => speed === asset.frameSpeeds[i])
         )
           return;
-        const frame = Math.floor(SWMPlayer.cursorAt(asset, time));
+        const frame = Math.min(endFrame - 1, Math.floor(SWMPlayer.cursorAt(asset, time)));
         const frameStart = asset.frameTimes[frame];
         const frameEnd = asset.frameTimes[frame + 1];
         const fraction = (time - frameStart) / (frameEnd - frameStart);
@@ -173,7 +184,7 @@ import { mountTimeline } from './gallery-timeline.js';
           setButton('Play');
           return;
         }
-        if (ended || (asset.totalDuration && time >= asset.totalDuration)) time = 0;
+        if (ended || (previewEnd() && time >= previewEnd())) time = 0;
         ended = false;
         start = performance.now() - time * 1000;
         setButton('Pause');
@@ -199,9 +210,28 @@ import { mountTimeline } from './gallery-timeline.js';
         clip,
         revision,
         {
-          snapshot: () => ({ frameSpeeds: Array.from(asset.frameSpeeds), playSpeed: asset.config.playSpeed }),
-          accept: ({ frameSpeeds, playSpeed }) => {
-            savedTiming = { frameSpeeds: Uint8Array.from(frameSpeeds), playSpeed };
+          snapshot: () => ({
+            frameSpeeds: Array.from(asset.frameSpeeds),
+            playSpeed: asset.config.playSpeed,
+            trimFrames: endFrame < asset.frames.length ? endFrame : undefined,
+          }),
+          async accept({ frameSpeeds, playSpeed }, saved) {
+            if (saved.frameCount < asset.frames.length) {
+              const { bytes } = await fetchAsset(clip);
+              const updated = SWMPlayer.parseSWM(bytes);
+              Object.assign(asset.config, updated.config);
+              Object.assign(asset, { ...updated, config: asset.config });
+              delete asset.sched;
+              swarm.clear();
+              endFrame = asset.frames.length;
+              tile.querySelector('[data-spec="size"]').textContent =
+                formatNumber.format(bytes.byteLength) + ' B';
+              tile.querySelector('[data-spec="frames"]').textContent = formatNumber.format(endFrame);
+              length.textContent = formatSeconds.format(asset.totalDuration) + ' s';
+              seek(time);
+              timeline.refreshTiming();
+            }
+            savedTiming = { frameSpeeds: Uint8Array.from(frameSpeeds.slice(0, endFrame)), playSpeed };
           },
         },
       );
@@ -210,8 +240,17 @@ import { mountTimeline } from './gallery-timeline.js';
         seek,
         setSpeeds,
         profile,
+        getEndFrame: () => endFrame,
+        setEndFrame: (frame) => {
+          endFrame = frame;
+          seek(time);
+        },
         setGlobalSpeed: (speed) => setTiming(asset.frameSpeeds, Math.fround(speed)),
-        resetSpeeds: () => setTiming(savedTiming.frameSpeeds, savedTiming.playSpeed),
+        resetSpeeds: () => {
+          endFrame = asset.frames.length;
+          setTiming(savedTiming.frameSpeeds, savedTiming.playSpeed);
+          timeline.refreshTiming();
+        },
       });
       for (const [key, value] of Object.entries({
         size: formatNumber.format(size) + ' B',
@@ -266,22 +305,15 @@ import { mountTimeline } from './gallery-timeline.js';
 
   function selectGallery(group) {
     if (!group) return;
+    sourceEditor.select(group);
     return showGallery(async () => {
       if (group.error) throw Error(group.error);
-      return group.clips.map(({ title, id }) => ({
-        title,
-        clip: id,
-        async read() {
-          const query = new URLSearchParams({ clip: id });
-          const response = await fetchFile('/api/gallery/asset?' + query);
-          return { bytes: await response.arrayBuffer(), revision: response.headers.get('ETag') };
-        },
-      }));
+      return group.clips.map(({ title, id }) => ({ title, clip: id, read: () => fetchAsset(id) }));
     });
   }
 
   choice.onchange = () => void selectGallery(groups[Number(choice.value)]);
-  async function initialize() {
+  async function initialize(preferredId) {
     try {
       groups = await galleryRequest('catalog');
       if (!groups.length) {
@@ -290,7 +322,12 @@ import { mountTimeline } from './gallery-timeline.js';
       }
       choice.replaceChildren(...groups.map(({ title }, index) => new Option(title, index)));
       choice.disabled = false;
-      await selectGallery(groups[0]);
+      const index = Math.max(
+        0,
+        groups.findIndex(({ id }) => id === preferredId),
+      );
+      choice.value = index;
+      await selectGallery(groups[index]);
     } catch (error) {
       status.textContent = 'Could not load galleries. ' + error.message;
     }

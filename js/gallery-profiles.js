@@ -23,8 +23,11 @@ const actions = {
   edit: ['Edit profile', 'Save changes'],
   delete: ['Delete profile', 'Delete profile'],
   export: ['Export SWM', 'Export SWM'],
+  'crop-end': ['Crop clip end', 'Crop end'],
   'update-file': ['Update SWM file', 'Update file'],
 };
+
+const writesClip = (action) => action === 'crop-end' || action === 'update-file';
 
 function show(next) {
   operation = next;
@@ -37,11 +40,12 @@ function show(next) {
   name.value = next === 'edit' ? selected.name : next === 'export' ? context.exportName : '';
   get('list-row').hidden = next !== 'load';
   get('update-row').hidden = next !== 'edit';
-  get('confirm').hidden = next !== 'delete' && next !== 'update-file';
+  get('confirm').hidden = next !== 'delete' && !writesClip(next);
   if (next === 'delete') get('confirm').textContent = 'Delete “' + selected.name + '”?';
-  if (next === 'update-file') {
-    get('confirm').textContent =
-      'Save the current swarm settings and frame timing to “' + context.clip + '”?';
+  if (writesClip(next)) {
+    get('confirm').textContent = context.snapshotTiming().trimFrames
+      ? 'Save settings and timing, and permanently trim the end of “' + context.clip + '”?'
+      : 'Save the current swarm settings and frame timing to “' + context.clip + '”?';
   }
   update.checked = false;
   edit.hidden = remove.hidden = next !== 'load';
@@ -117,8 +121,8 @@ form.onsubmit = async (event) => {
   }
   const value = name.value.trim();
   const useCurrent = update.checked;
-  const updateTiming = current === 'update-file' ? tile.snapshotTiming() : undefined;
-  const result = await run(() => {
+  const updateTiming = writesClip(current) ? tile.snapshotTiming() : undefined;
+  const result = await run(async () => {
     switch (current) {
       case 'save':
         return galleryRequest('profiles', 'POST', { name: value, settings: tile.snapshot() });
@@ -136,13 +140,17 @@ form.onsubmit = async (event) => {
           settings: tile.snapshot(),
           ...tile.snapshotTiming(),
         });
-      case 'update-file':
-        return galleryRequest('asset', 'PUT', {
+      case 'crop-end':
+      case 'update-file': {
+        const saved = await galleryRequest('asset', 'PUT', {
           clip: tile.clip,
           revision: tile.currentRevision(),
           settings: tile.snapshot(),
           ...updateTiming,
         });
+        await tile.acceptUpdate(saved, updateTiming);
+        return saved;
+      }
     }
   });
   if (!result) return;
@@ -151,9 +159,8 @@ form.onsubmit = async (event) => {
     await listProfiles();
     return;
   }
-  if (current === 'update-file') {
-    tile.acceptUpdate(result, updateTiming);
-    tile.report('File settings updated.');
+  if (writesClip(current)) {
+    tile.report(updateTiming.trimFrames ? 'Clip cropped and saved.' : 'File settings updated.');
   } else {
     tile.report(current === 'export' ? 'Saved ' + result.path : 'Saved profile “' + result.name + '”.');
   }

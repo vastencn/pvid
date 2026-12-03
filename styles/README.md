@@ -10,6 +10,8 @@ Style 1 contains seven profiles, 1A through 1G. Each stores the project’s bake
 
 A successful run publishes its SWMs and manifest to the next numbered folder under `galleries`. Open the gallery using [start-gallery.bat](../start-gallery.bat) and select the numbered gallery. A failed batch leaves the published galleries intact.
 
+For galleries linked to a source in `vids`, set **Crop start** and **Crop end** in the source timeline and choose **Crop & rebake**. The server saves a separate MP4 in `vids` and bakes the same style packs into a new numbered gallery, one profile at a time. To shorten a single baked clip, drag its end handle and choose **Crop end** or **Update file**. SWM6 writes a new terminal keyframe at the cut, so motion into that keyframe may differ slightly from the original. The trim keeps at least one frame.
+
 To extract a single profile or create a new pack, use the original editable video projects as input.
 
 ```powershell

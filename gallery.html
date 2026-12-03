@@ -20,8 +20,32 @@
         </div>
         <p id="gallery-status" role="status">Open this page using start-gallery.bat.</p>
       </header>
+      <section id="source-editor" class="source-editor" aria-labelledby="source-title" hidden>
+        <video preload="metadata" playsinline controls aria-label="Original video"></video>
+        <div class="source-controls">
+          <h2 id="source-title">Source video</h2>
+          <p class="source-status" role="status"></p>
+          <div class="source-timeline" hidden>
+            <div class="source-range" aria-hidden="true"><span></span></div>
+            <label>Playhead <input data-source="playhead" type="range" min="0" step="any" /></label>
+            <label
+              >Crop start <input data-source="start" type="range" min="0" step="any" /><output></output
+            ></label>
+            <label
+              >Crop end <input data-source="end" type="range" min="0" step="any" /><output></output
+            ></label>
+            <button type="button" class="source-crop" disabled>Crop &amp; rebake</button>
+          </div>
+        </div>
+      </section>
       <div id="gallery" class="gallery"></div>
     </main>
+    <dialog id="rebake-dialog" aria-labelledby="rebake-title">
+      <h2 id="rebake-title">Crop &amp; rebake</h2>
+      <p role="status"></p>
+      <progress aria-label="Gallery rebake progress"></progress>
+      <form method="dialog"><button type="submit" disabled>Close</button></form>
+    </dialog>
     <template id="clip-template">
       <article class="clip">
         <div class="preview">
@@ -119,7 +143,11 @@
                   />
                 </div>
                 <div class="timeline-speed"></div>
+                <div class="timeline-trim-shade" aria-hidden="true"></div>
                 <div class="timeline-head" aria-hidden="true"></div>
+                <button class="timeline-end" type="button" title="Drag to trim the end" aria-label="End trim">
+                  <span aria-hidden="true">◂</span>
+                </button>
               </div>
             </div>
           </div>
@@ -133,6 +161,7 @@
           </label>
           <div class="timeline-actions">
             <button type="button" class="timeline-reset">Reset to file timing</button>
+            <button type="button" class="timeline-crop-end" disabled>Crop end</button>
             <button type="button" class="timeline-update">Update file</button>
             <p class="timeline-status" role="status"></p>
           </div>

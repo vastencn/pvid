@@ -2,6 +2,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { galleryStyle, writeGalleryStyle } from '../js/gallery-style.js';
+import { gallerySources } from './gallery-source.js';
+import { trimSWM } from './swm-trim.js';
 import '../js/swm-player.js';
 
 function fail(status, message) {
@@ -102,6 +104,12 @@ async function catalog(directory) {
         return {
           id,
           title: typeof manifest.title === 'string' && manifest.title.trim() ? manifest.title : title,
+          source: typeof manifest.source === 'string' ? manifest.source : undefined,
+          sourceFile: typeof manifest.sourceFile === 'string' ? manifest.sourceFile : undefined,
+          styles:
+            Array.isArray(manifest.styles) && manifest.styles.every((id) => /^[1-9]\d{0,3}$/.test(id))
+              ? manifest.styles
+              : undefined,
           clips,
         };
       } catch (error) {
@@ -192,6 +200,7 @@ export function galleryApi(dataRoot) {
       const galleries = join(root, 'galleries');
       const exports = join(root, 'exports');
       const profiles = profileStore(join(root, '.gallery-data', 'profiles.json'));
+      const sources = gallerySources(root, () => catalog(galleries), fail);
       let assetUpdates = Promise.resolve();
 
       async function readClip(id) {
@@ -209,7 +218,7 @@ export function galleryApi(dataRoot) {
         return { file, bytes: await readFile(file) };
       }
 
-      function applyStyle(bytes, settings, { frameSpeeds, playSpeed }) {
+      function applyStyle(bytes, settings, { frameSpeeds, playSpeed, trimFrames }) {
         let asset;
         try {
           asset = SWMPlayer.parseSWM(bytes);
@@ -231,6 +240,10 @@ export function galleryApi(dataRoot) {
           bytes.writeFloatLE(playSpeed, 96);
         }
         writeGalleryStyle(bytes, settings);
+        if (trimFrames === undefined) return bytes;
+        if (!Number.isInteger(trimFrames) || trimFrames < 1 || trimFrames > asset.frames.length)
+          fail(400, 'End trim must be on a valid frame boundary.');
+        return trimSWM(bytes, asset, trimFrames);
       }
 
       function updateClip(clip, revision, settings, timing) {
@@ -238,10 +251,14 @@ export function galleryApi(dataRoot) {
           const { file, bytes } = await readClip(clip);
           if (revision !== revisionOf(bytes))
             fail(409, 'The SWM file has changed. Reload the gallery before updating it.');
-          applyStyle(bytes, settings, timing);
-          const saved = SWMPlayer.parseSWM(bytes);
-          await replaceFile(file, bytes);
-          return { revision: revisionOf(bytes), settings: galleryStyle(saved.config) };
+          const updated = applyStyle(bytes, settings, timing);
+          const saved = SWMPlayer.parseSWM(updated);
+          await replaceFile(file, updated);
+          return {
+            revision: revisionOf(updated),
+            settings: galleryStyle(saved.config),
+            frameCount: saved.frames.length,
+          };
         });
         assetUpdates = update.catch(() => {});
         return update;
@@ -257,6 +274,12 @@ export function galleryApi(dataRoot) {
         const url = new URL(req.url, 'http://' + host);
         if (url.pathname === '/api/gallery/catalog' && req.method === 'GET')
           return json(res, 200, await catalog(galleries));
+        if (url.pathname === '/api/gallery/source' && ['GET', 'HEAD'].includes(req.method))
+          return sources.stream(req, res, url.searchParams.get('gallery'));
+        if (url.pathname === '/api/gallery/rebakes' && req.method === 'POST')
+          return json(res, 202, await sources.start((await body(req)) ?? {}));
+        const rebake = /^\/api\/gallery\/rebakes\/([a-f\d-]{36})$/.exec(url.pathname);
+        if (rebake && req.method === 'GET') return json(res, 200, sources.status(rebake[1]));
         if (url.pathname === '/api/gallery/asset' && req.method === 'GET') {
           const { bytes } = await readClip(url.searchParams.get('clip'));
           res.writeHead(200, {
@@ -267,12 +290,12 @@ export function galleryApi(dataRoot) {
           return res.end(bytes);
         }
         if (url.pathname === '/api/gallery/asset' && req.method === 'PUT') {
-          const { clip, revision, settings, frameSpeeds, playSpeed } = (await body(req)) ?? {};
+          const { clip, revision, settings, frameSpeeds, playSpeed, trimFrames } = (await body(req)) ?? {};
           if (typeof revision !== 'string') fail(400, 'Reload the gallery before updating this SWM file.');
           return json(
             res,
             200,
-            await updateClip(clip, revision, style(settings), { frameSpeeds, playSpeed }),
+            await updateClip(clip, revision, style(settings), { frameSpeeds, playSpeed, trimFrames }),
           );
         }
         if (url.pathname === '/api/gallery/exports' && req.method === 'POST') {
@@ -286,12 +309,12 @@ export function galleryApi(dataRoot) {
           )
             fail(400, 'Use 1 to 80 letters, numbers, dots, underscores, or dashes for the file name.');
           const { bytes } = await readClip(clip);
-          applyStyle(bytes, style(data.settings), data);
+          const updated = applyStyle(bytes, style(data.settings), data);
           await mkdir(exports, { recursive: true });
           if (!inside(await realpath(root), await realpath(exports)))
             fail(403, 'Export folder is outside the project.');
           const file = name.toLowerCase().endsWith('.swm') ? name : name + '.swm';
-          await writeFile(join(exports, file), bytes, { flag: 'wx' });
+          await writeFile(join(exports, file), updated, { flag: 'wx' });
           return json(res, 201, { path: 'exports/' + file });
         }
         const match = /^\/api\/gallery\/profiles(?:\/([a-f\d-]{36}))?$/.exec(url.pathname);

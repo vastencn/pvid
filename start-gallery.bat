@@ -7,14 +7,18 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-if not exist "node_modules\.bin\vite.cmd" (
-  call npm ci
-  if errorlevel 1 goto failed
-)
+if not exist "node_modules\.bin\vite.cmd" goto install
+if not exist "node_modules\@ffmpeg-installer\ffmpeg\package.json" goto install
+:start
 call npm start
 if errorlevel 1 goto failed
 popd
 exit /b 0
+
+:install
+call npm ci
+if errorlevel 1 goto failed
+goto start
 
 :failed
 echo.

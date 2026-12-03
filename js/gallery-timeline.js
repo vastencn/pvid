@@ -9,7 +9,7 @@ export function mountTimeline(
   tile,
   title,
   index,
-  { asset, seek, setSpeeds, setGlobalSpeed, resetSpeeds, profile },
+  { asset, seek, setSpeeds, setGlobalSpeed, resetSpeeds, profile, getEndFrame, setEndFrame },
 ) {
   const toggle = tile.querySelector('.timeline-toggle');
   const panel = tile.querySelector('.clip-timeline');
@@ -25,6 +25,8 @@ export function mountTimeline(
   const zoomOut = panel.querySelector('.timeline-zoom-out');
   const zoomIn = panel.querySelector('.timeline-zoom-in');
   const zoomValue = panel.querySelector('.timeline-zoom-value');
+  const endHandle = panel.querySelector('.timeline-end');
+  const cropButton = panel.querySelector('.timeline-crop-end');
   const speedTrack = createSpeedTrack({
     frameSpeed: (frame) => asset.frameSpeeds[frame],
     setFrameSpeeds: setSpeeds,
@@ -34,7 +36,7 @@ export function mountTimeline(
   let position = 0;
   let built = false;
   let zoomIndex = 0;
-  let scrubPointer;
+  let scrubPointer, endPointer;
   panel.id = 'clip-timeline-' + index;
   panel.setAttribute('aria-label', title + ' timeline');
   scrubber.setAttribute('aria-label', title + ' playback position');
@@ -59,12 +61,25 @@ export function mountTimeline(
     if (panel.hidden) return;
     scrubber.value = value;
     axis.style.setProperty('--playhead-position', 100 * fractionAt(value) + '%');
-    time.value = seconds.format(value) + ' / ' + seconds.format(duration()) + ' s';
+    time.value = seconds.format(value) + ' / ' + seconds.format(asset.frameTimes[getEndFrame()]) + ' s';
     if (playing) {
       const previousX = pixelAt(previous);
       const left = scroller.scrollLeft;
       if (previousX >= left && previousX <= left + scroller.clientWidth) keepVisible(pixelAt(value));
     }
+  }
+
+  function syncTrim() {
+    const frame = getEndFrame();
+    const end = asset.frameTimes[frame];
+    axis.style.setProperty('--trim-end', 100 * fractionAt(end) + '%');
+    endHandle.setAttribute('aria-valuemin', '1');
+    endHandle.setAttribute('aria-valuemax', asset.frames.length);
+    endHandle.setAttribute('aria-valuenow', frame);
+    endHandle.setAttribute('aria-valuetext', seconds.format(end) + ' seconds');
+    endHandle.setAttribute('role', 'slider');
+    cropButton.disabled = frame === asset.frames.length;
+    sync(position);
   }
 
   function renderRuler() {
@@ -117,7 +132,7 @@ export function mountTimeline(
     speedTrack.mount(graph, asset.frames, (frame) => asset.frameTimes[frame] / duration());
     renderRuler();
     built = true;
-    sync(position);
+    syncTrim();
   }
 
   toggle.onclick = () => {
@@ -160,6 +175,47 @@ export function mountTimeline(
     panel.querySelector('.timeline-status').textContent = 'File timing restored.';
   };
   panel.querySelector('.timeline-update').onclick = () => openProfileDialog('update-file', profile);
+  cropButton.onclick = () => openProfileDialog('crop-end', profile);
+  function dragEnd(event) {
+    const rect = axis.getBoundingClientRect();
+    const time = duration() * clamp((event.clientX - rect.left) / rect.width, 0, 1);
+    const times = asset.frameTimes;
+    let lo = 1,
+      hi = times.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (times[mid] < time) lo = mid + 1;
+      else hi = mid;
+    }
+    setEndFrame(lo > 1 && time - times[lo - 1] < times[lo] - time ? lo - 1 : lo);
+    syncTrim();
+  }
+  endHandle.onpointerdown = (event) => {
+    if (event.button !== 0) return;
+    endPointer = event.pointerId;
+    endHandle.setPointerCapture(endPointer);
+  };
+  endHandle.onpointermove = (event) => {
+    if (event.pointerId === endPointer) dragEnd(event);
+  };
+  endHandle.onpointerup = (event) => {
+    if (event.pointerId === endPointer) dragEnd(event);
+    endPointer = undefined;
+  };
+  endHandle.onlostpointercapture = () => {
+    endPointer = undefined;
+  };
+  endHandle.onkeydown = (event) => {
+    let frame = getEndFrame();
+    if (event.key === 'ArrowLeft') frame--;
+    else if (event.key === 'ArrowRight') frame++;
+    else if (event.key === 'Home') frame = 1;
+    else if (event.key === 'End') frame = asset.frames.length;
+    else return;
+    event.preventDefault();
+    setEndFrame(clamp(frame, 1, asset.frames.length));
+    syncTrim();
+  };
   const resize = new ResizeObserver(renderRuler);
   resize.observe(scroller);
   return { sync, refreshTiming, dispose: () => resize.disconnect() };
