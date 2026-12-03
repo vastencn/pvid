@@ -6,14 +6,22 @@
     <title>SWM Gallery</title>
     <link rel="stylesheet" href="styles-gallery.css" />
     <script defer src="js/swm-player.js"></script>
-    <script defer src="js/swm-stage3d.js"></script>
+    <script defer src="js/swm-gallery-settings.js"></script>
     <script defer src="js/swm-gallery.js"></script>
   </head>
   <body>
     <main>
       <header>
-        <h1>SWM Gallery</h1>
-        <p id="gallery-status" role="status">Loading clips…</p>
+        <div class="gallery-toolbar">
+          <h1>SWM Gallery</h1>
+          <button type="button" id="load-gallery">Load gallery</button>
+          <input type="file" id="gallery-folder" webkitdirectory multiple hidden />
+        </div>
+        <label class="gallery-choice" hidden>
+          Gallery
+          <select id="gallery-choice"></select>
+        </label>
+        <p id="gallery-status" role="status">Select the galleries folder to load its SWM clips.</p>
       </header>
       <div id="gallery" class="gallery"></div>
     </main>
@@ -22,9 +30,16 @@
         <div class="preview">
           <canvas></canvas>
           <p class="clip-status" role="status">Loading…</p>
-          <button type="button" disabled>Play</button>
+          <button type="button" class="clip-play" disabled>Play</button>
         </div>
-        <h2></h2>
+        <div class="clip-heading">
+          <h2></h2>
+          <button type="button" class="settings-toggle" aria-expanded="false" disabled>Settings</button>
+        </div>
+        <section class="swarm-settings" aria-label="Swarm settings" hidden>
+          <div class="swarm-fields"></div>
+          <button type="button" class="settings-reset">Reset to file settings</button>
+        </section>
       </article>
     </template>
   </body>

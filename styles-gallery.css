@@ -19,6 +19,21 @@ header {
   margin-bottom: 1.5rem;
 }
 
+.gallery-toolbar,
+.clip-heading,
+.gallery-choice:not([hidden]) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.gallery-choice:not([hidden]) {
+  justify-content: flex-start;
+  margin-top: 0.75rem;
+}
+
 h1 {
   margin: 0;
   font-size: clamp(1.75rem, 4vw, 2.5rem);
@@ -32,6 +47,7 @@ h1 {
 
 .gallery {
   display: grid;
+  align-items: start;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: clamp(0.85rem, 2vw, 1.5rem);
 }
@@ -55,9 +71,12 @@ h1 {
   height: 100%;
 }
 
+.clip-heading {
+  padding: 0.75rem 1rem;
+}
+
 .clip h2 {
   margin: 0;
-  padding: 0.85rem 1rem;
   font-size: 1rem;
   font-weight: 600;
 }
@@ -77,10 +96,8 @@ h1 {
   display: none;
 }
 
-button {
-  position: absolute;
-  bottom: 0.75rem;
-  left: 0.75rem;
+button,
+select {
   padding: 0.55rem 0.85rem;
   border: 1px solid #747e91;
   border-radius: 0.45rem;
@@ -88,6 +105,15 @@ button {
   background: #212938;
   font: inherit;
   font-size: 0.9rem;
+}
+
+.clip-play {
+  position: absolute;
+  bottom: 0.75rem;
+  left: 0.75rem;
+}
+
+button {
   cursor: pointer;
 }
 
@@ -95,13 +121,53 @@ button:hover {
   background: #384359;
 }
 
-button:focus-visible {
+button:focus-visible,
+input:focus-visible,
+select:focus-visible {
   outline: 2px solid #9bd8ff;
   outline-offset: 3px;
 }
 
 button:disabled {
   visibility: hidden;
+}
+
+.swarm-settings {
+  max-height: min(22rem, 45vh);
+  overflow: auto;
+  border-top: 1px solid #303747;
+  padding: 0.75rem 1rem 1rem;
+  background: #151925;
+}
+
+.swarm-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr));
+  gap: 0.85rem 1.15rem;
+  margin-bottom: 1rem;
+}
+
+.swarm-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.25rem 0.4rem;
+  font-size: 0.85rem;
+}
+
+.swarm-field input,
+.swarm-field select {
+  grid-column: 1 / -1;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  margin: 0;
+  accent-color: #9bd8ff;
+}
+
+.swarm-field output {
+  color: #b8c0cf;
+  font-variant-numeric: tabular-nums;
 }
 
 @media (max-width: 42rem) {
