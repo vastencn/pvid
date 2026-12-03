@@ -15,14 +15,14 @@
       n = state.records.length / 4;
     const gMin = state.frames.length ? state.bakedGroups : 1,
       gMax = state.frames.length ? state.bakedMaxGroups : 1;
-    const totalStored = app.stagger.storedCount(n, nf, gMin, gMax, false);
+    const totalStored = app.stagger.storedCount(n, nf, gMin, gMax);
     const out = new Uint8Array(96 + (gray ? 6 : 7) * totalStored),
       v = new DataView(out.buffer);
-    out.set([83, 87, 77, 52]);
+    out.set([83, 87, 77, 53]);
     const u16 = (o, x) => v.setUint16(o, x, true),
       u32 = (o, x) => v.setUint32(o, x >>> 0, true),
       f = (o, x) => v.setFloat32(o, x, true);
-    u16(4, 4);
+    u16(4, 5);
     u16(6, 96);
     u16(8, Math.min(65535, state.sourceW));
     u16(10, Math.min(65535, state.sourceH));

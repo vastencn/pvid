@@ -18,7 +18,24 @@ globalThis.SWMContainer = (() => {
     const view = new Float32Array(16);
     const projection = new Float32Array(16);
     const identity = Float32Array.of(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1);
-    const flat = { view: identity, projection: identity, tanHalfFov: 0, depth: 0, enabled: false };
+    const flat = {
+      view: identity,
+      projection: identity,
+      tanHalfFov: 0,
+      depth: 0,
+      enabled: false,
+      baseDist: baseDistance,
+      near,
+    };
+    const activeCamera = {
+      view,
+      projection,
+      tanHalfFov: 0,
+      depth: 0,
+      enabled: true,
+      baseDist: baseDistance,
+      near,
+    };
     const keys = new Set();
     let controls;
     const movementKeys = new Set([
@@ -79,7 +96,9 @@ globalThis.SWMContainer = (() => {
       view[13] = -(view[1] * cam.x + view[5] * cam.y + view[9] * cam.z);
       view[14] = -(view[2] * cam.x + view[6] * cam.y + view[10] * cam.z);
       view[15] = 1;
-      return { view, projection, tanHalfFov, depth: cfg.depthSpread, enabled: true };
+      activeCamera.tanHalfFov = tanHalfFov;
+      activeCamera.depth = cfg.depthSpread;
+      return activeCamera;
     }
 
     function toView(x, y, z, m) {
@@ -340,6 +359,10 @@ globalThis.SWMContainer = (() => {
         scopedKeys: true,
       });
     const clearColor = new T.Color();
+    const black = [0, 0, 0];
+    const mergedConfig = {};
+    const tickDims = { w: 1, h: 1 };
+    const tickArg = { clipPosition: 0, animTime: 0, dims: tickDims };
     scene.add(swarm.object, raw.object);
     let asset, target, lastTick;
     if (ownsRenderer && options.controls !== false) camera.bindControls();
@@ -371,17 +394,16 @@ globalThis.SWMContainer = (() => {
       clipPosition = 0,
       dims,
       direct = true,
-      background = [0, 0, 0],
+      background = black,
     }) {
       const playing = direct && asset && !records;
       if (!playing && !records) return null;
       const active = playing ? swarm : raw;
-      const config = style || (asset && { ...asset.config, ...settings });
+      const config = style || (asset && Object.assign(mergedConfig, asset.config, settings));
       if (!config) throw Error('Raw SWM records require render settings');
       if (playing) active.seekFrame((clipPosition * 1000) / (asset.interval || 1000));
       else active.uploadRawRecords(records);
-      const m = camera.matrices(dims.w, dims.h, direct);
-      const projection = { ...m, baseDist: camera.baseDistance, near: camera.near };
+      const projection = camera.matrices(dims.w, dims.h, direct);
       active.syncUniforms(config, dims, gray ?? asset?.gray ?? false, animTime, projection);
       swarm.object.visible = Boolean(playing);
       raw.object.visible = !playing;
@@ -418,7 +440,11 @@ globalThis.SWMContainer = (() => {
         const now = performance.now();
         if (lastTick !== undefined) camera.step(Math.min(0.1, (now - lastTick) / 1000));
         lastTick = now;
-        return renderFrame({ clipPosition, animTime, dims: { w: canvas.width, h: canvas.height } });
+        tickDims.w = canvas.width;
+        tickDims.h = canvas.height;
+        tickArg.clipPosition = clipPosition;
+        tickArg.animTime = animTime;
+        return renderFrame(tickArg);
       },
       renderFrame,
       renderRecords(records, style, dims, { animTime = 0, gray = false, background } = {}) {

@@ -122,13 +122,13 @@
     const nf = state.frames.length > 1 ? state.frames.length : 18;
     const lo = clamp(cfg.updateGroups, 3, 31),
       hi = clamp(Math.max(lo, cfg.maxUpdateGroups), lo, 31);
-    const baseStored = app.stagger.storedCount(state.budgetBaseBlobs, nf, 3, 3, false);
+    const baseStored = app.stagger.storedCount(state.budgetBaseBlobs, nf, 3, 3);
     let low = 1,
       high = 1024,
       best = state.budgetBaseBlobs;
     while (low <= high) {
       const mid = (low + high) >> 1;
-      if (app.stagger.storedCount(mid, nf, lo, hi, false) <= baseStored) {
+      if (app.stagger.storedCount(mid, nf, lo, hi) <= baseStored) {
         best = mid;
         low = mid + 1;
       } else high = mid - 1;
@@ -139,8 +139,8 @@
       hi,
       baseStored,
       best,
-      curStored: app.stagger.storedCount(cfg.count, nf, lo, hi, false),
-      ref3Stored: app.stagger.storedCount(cfg.count, nf, 3, 3, false),
+      curStored: app.stagger.storedCount(cfg.count, nf, lo, hi),
+      ref3Stored: app.stagger.storedCount(cfg.count, nf, 3, 3),
     };
   }
 
@@ -166,7 +166,7 @@
       nf = state.frames.length || 1;
     const gMin = state.frames.length ? state.bakedGroups : 1,
       gMax = state.frames.length ? state.bakedMaxGroups : 1;
-    const stored = app.stagger.storedCount(n, nf, gMin, gMax, false);
+    const stored = app.stagger.storedCount(n, nf, gMin, gMax);
     const colB = (96 + 7 * stored).toLocaleString(),
       grayB = (96 + 6 * stored).toLocaleString();
     $('bytes').textContent = state.grayMode ? `${grayB} B (${colB} B)` : `${colB} B / ${grayB} B`;

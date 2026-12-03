@@ -140,13 +140,19 @@
     return app.priority.buildTierField(tier, residualField, state.selected, existingRecords);
   }
 
-  // Sort only within each tier to retain each blob’s update cadence.
+  // Sort only within each tier and cohort to retain each blob's contiguous update cadence.
   function sortRecordsWithinTiers(recs) {
-    const n = recs.length / 4;
+    const n = recs.length / 4,
+      nf = state.frames.length || 1;
     const splits = cfg.multiPass ? app.stagger.tierSplits(n) : [0, n];
-    for (let s = 0; s < splits.length - 1; s++) {
-      const lo = splits[s],
-        hi = splits[s + 1];
+    if (nf > 1) {
+      const { cohorts } = app.stagger.cohortLayout(n, state.bakedGroups, state.bakedMaxGroups, nf);
+      for (const { hi } of cohorts) splits.push(hi);
+      splits.sort((a, b) => a - b);
+    }
+    for (let s = 1; s < splits.length; s++) {
+      const lo = splits[s - 1],
+        hi = splits[s];
       if (hi - lo <= 1) continue;
       const items = [];
       for (let i = lo; i < hi; i++) {

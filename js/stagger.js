@@ -29,7 +29,7 @@
     return [mn, mn + span * 0.36]; // Tier 2 (Fast/Front): Crisp moving/high-detail features
   }
 
-  const { legacyScheduled, q12 } = SWMPlayer.schedule;
+  const { cohortLayout, q12 } = SWMPlayer.schedule;
 
   function blobSpan(
     i,
@@ -52,8 +52,8 @@
     return SWMPlayer.schedule.scheduled(i, frame, minG, maxG, nf, n);
   }
 
-  function storedCount(n, nf, minG = state.bakedGroups, maxG = state.bakedMaxGroups, legacy = false) {
-    return SWMPlayer.schedule.storedCount(n, nf, minG, maxG, legacy);
+  function storedCount(n, nf, minG = state.bakedGroups, maxG = state.bakedMaxGroups) {
+    return SWMPlayer.schedule.storedCount(n, nf, minG, maxG);
   }
 
   function startOfTarget(
@@ -155,8 +155,8 @@
     tierIndexOf,
     tierRadiusRange,
     blobSpan,
+    cohortLayout,
     scheduled,
-    legacyScheduled,
     storedCount,
     startOfTarget,
     spanMaxTravel,

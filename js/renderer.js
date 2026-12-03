@@ -24,41 +24,66 @@
     return { w, h, bw: state.importedDims ? state.importedDims.bw : bw, bh };
   }
 
+  const pointScratch = { uDims: [1, 1], uInvDims: [1, 1] };
+  const integerUniforms = new Set([
+    'uCount',
+    'uInner',
+    'uOuter',
+    'uMode',
+    'uArms',
+    'uShape',
+    'uGray',
+    'uOffAxis',
+  ]);
+
   function pointUniforms(t, d, range, count, cfg = state.cfg, gray = state.grayMode, direct = false) {
     const camera = app.camera.matrices(d.w, d.h, direct);
-    return {
-      uOffAxis: Number(camera.enabled),
-      uView: camera.view,
-      uProj: camera.projection,
-      uBaseDist: app.camera.baseDistance,
-      uDepthSpread: camera.depth,
-      ...SWMPlayer.wobbleUniforms(cfg, t, camera.enabled),
-      uTanHalfFov: camera.tanHalfFov,
-      uNear: app.camera.near,
-      uCount: count,
-      uInner: cfg.inner,
-      uOuter: cfg.outer,
-      uSeed: cfg.seed >>> 0,
-      uDims: [d.w, d.h],
-      uPointRange: range,
-      uMaxRadius: cfg.maxRadius,
-      uCore: cfg.core,
-      uInnerSize: cfg.innerSize,
-      uOuterSize: cfg.outerSize,
-      uInnerRad: Math.min(cfg.innerRad, cfg.outerRad),
-      uOuterRad: cfg.outerRad,
-      uSpread: cfg.spread,
-      uTime: t,
-      uMix: 0,
-      uSpeed: cfg.speed,
-      uAmp: cfg.amp,
-      uPulse: cfg.pulse,
-      uTurns: cfg.turns,
-      uMode: cfg.motion,
-      uArms: cfg.arms,
-      uShape: cfg.shape,
-      uGray: gray ? 1 : 0,
-    };
+    const arms = cfg.arms > 1 ? cfg.arms : 1;
+    const dots = 1 + cfg.inner + cfg.outer;
+    const wobbleAmp = camera.enabled ? cfg.depthWobble || 0 : 0;
+    const u = pointScratch;
+    u.uOffAxis = Number(camera.enabled);
+    u.uView = camera.view;
+    u.uProj = camera.projection;
+    u.uBaseDist = app.camera.baseDistance;
+    u.uDepthSpread = camera.depth;
+    u.uDepthWobble = wobbleAmp;
+    u.uWobblePhase = SWMPlayer.wobblePhase(wobbleAmp, t);
+    u.uTanHalfFov = camera.tanHalfFov;
+    u.uNear = app.camera.near;
+    u.uCount = count;
+    u.uInner = cfg.inner;
+    u.uOuter = cfg.outer;
+    u.uSeed = cfg.seed >>> 0;
+    u.uDims[0] = d.w;
+    u.uDims[1] = d.h;
+    u.uInvDims[0] = 1 / d.w;
+    u.uInvDims[1] = 1 / d.h;
+    u.uPointRange = range;
+    u.uShortSide = Math.min(d.w, d.h);
+    u.uAspect = d.w / d.h;
+    u.uInvInner = cfg.inner > 0 ? 1 / cfg.inner : 1;
+    u.uInvOuter = cfg.outer > 0 ? 1 / cfg.outer : 1;
+    u.uArmStep = (2 * Math.PI) / arms;
+    u.uInvTotalDots = count * dots > 0 ? 1 / (count * dots) : 1;
+    u.uMaxRadius = cfg.maxRadius;
+    u.uCore = cfg.core;
+    u.uInnerSize = cfg.innerSize;
+    u.uOuterSize = cfg.outerSize;
+    u.uInnerRad = Math.min(cfg.innerRad, cfg.outerRad);
+    u.uOuterRad = cfg.outerRad;
+    u.uSpread = cfg.spread;
+    u.uTime = t;
+    u.uMix = 0;
+    u.uSpeed = cfg.speed;
+    u.uAmp = cfg.amp;
+    u.uPulse = cfg.pulse;
+    u.uTurns = cfg.turns;
+    u.uMode = cfg.motion;
+    u.uArms = arms;
+    u.uShape = cfg.shape;
+    u.uGray = gray ? 1 : 0;
+    return u;
   }
 
   function gpuPack(records) {
@@ -215,7 +240,7 @@
       gl.depthFunc(gl.LESS);
       gl.depthMask(true);
       gl.disable(gl.BLEND);
-      gl.clearColor(...app.images.quantBG(), 1);
+      gl.clearColor(0, 0, 0, 1);
       gl.clearDepth(1);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       if (direct && asset) {
@@ -232,7 +257,7 @@
           d,
           state.grayMode,
           t,
-          { ...m, baseDist: app.camera.baseDistance, near: app.camera.near },
+          m,
         );
         return null;
       }
@@ -246,13 +271,13 @@
       const settings = asset?.config ?? cfg;
       const u = pointUniforms(t, d, this.range, records.length / 4, settings, asset?.gray, direct);
       u.uMix = this.mix;
-      for (const [k, v] of Object.entries(u)) {
+      for (const k in u) {
+        const v = u[k];
         const l = this.loc(p, k);
         if (v instanceof Float32Array) gl.uniformMatrix4fv(l, false, v);
         else if (Array.isArray(v)) gl.uniform2fv(l, v);
         else if (k === 'uSeed') gl.uniform1ui(l, v);
-        else if (['uCount', 'uInner', 'uOuter', 'uMode', 'uArms', 'uShape', 'uGray', 'uOffAxis'].includes(k))
-          gl.uniform1i(l, v);
+        else if (integerUniforms.has(k)) gl.uniform1i(l, v);
         else gl.uniform1f(l, v);
       }
       gl.drawArrays(gl.POINTS, 0, (records.length / 4) * (1 + settings.inner + settings.outer));
@@ -291,6 +316,8 @@
       this.gl = this.renderer.getContext();
       this.range = Array.from(this.gl.getParameter(this.gl.ALIASED_POINT_SIZE_RANGE));
       this.camera = new T.Camera();
+      this.clearColor = new T.Color(0);
+      this.stageArgs = { settings: cfg, background: [0, 0, 0] };
       this.ps = new T.Scene();
       this.pu = { uA: { value: null }, uB: { value: null } };
       for (const [k, v] of Object.entries(pointUniforms(0, { w: 1, h: 1 }, this.range, 1)))
@@ -369,14 +396,12 @@
           camera: app.camera,
         });
         this.stage.loadAsset(asset);
-        return this.stage.renderFrame({
-          settings: cfg,
-          gray: state.grayMode,
-          clipPosition: state.clipPosition,
-          animTime: t,
-          dims: d,
-          background: app.images.quantBG(),
-        });
+        const args = this.stageArgs;
+        args.gray = state.grayMode;
+        args.clipPosition = state.clipPosition;
+        args.animTime = t;
+        args.dims = d;
+        return this.stage.renderFrame(args);
       }
       if (!direct) this.setup(d);
       const settings = asset?.config ?? cfg;
@@ -389,9 +414,9 @@
         this.points.geometry = this.pg;
         this.total = total;
       }
-      for (const [k, v] of Object.entries(
-        pointUniforms(t, d, this.range, records.length / 4, settings, asset?.gray, direct),
-      )) {
+      const u = pointUniforms(t, d, this.range, records.length / 4, settings, asset?.gray, direct);
+      for (const k in u) {
+        const v = u[k];
         if (v instanceof Float32Array) this.pu[k].value.fromArray(v);
         else this.pu[k].value = v;
       }
@@ -408,7 +433,7 @@
         );
         this.depthKey = this.key;
       }
-      this.renderer.setClearColor(new T.Color().setRGB(...app.images.quantBG()), 1);
+      this.renderer.setClearColor(this.clearColor, 1);
       this.renderer.state.buffers.depth.setMask(true);
       this.renderer.clear(true, true, false);
       this.renderer.render(this.ps, this.camera);
@@ -442,7 +467,9 @@
 
   let previewLimit = 0;
 
-  function previewDimensions() {
+  const previewSize = { w: 1, h: 1, bw: 1, bh: 1 };
+
+  function previewDimensions(size = {}) {
     const view = $('view');
     const aspect = state.sourceW / state.sourceH,
       cssW =
@@ -460,12 +487,14 @@
         : 4096);
     const w = Math.max(1, Math.round(Math.min(cssW * dpr, max, max * aspect))),
       h = Math.max(1, Math.round(w / aspect));
-    return { w, h, bw: w, bh: h };
+    size.w = size.bw = w;
+    size.h = size.bh = h;
+    return size;
   }
 
   function redraw(t = state.time) {
     if (!state.backend) return;
-    const d = previewDimensions();
+    const d = previewDimensions(previewSize);
     state.backend.resize(d.w, d.h);
     const pair = !state.baking && state.previewPair;
     const asset = !state.baking && state.playbackAsset;

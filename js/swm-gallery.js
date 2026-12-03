@@ -79,6 +79,7 @@
       preview.style.aspectRatio = asset.width + ' / ' + asset.height;
 
       const style = { ...asset.config };
+      const dims = { w: canvas.width, h: canvas.height };
       const duration = asset.frames.at(-1).at;
       let time = 0;
       let start;
@@ -87,7 +88,6 @@
         button.setAttribute('aria-label', action + ' ' + title);
       }
       function render() {
-        const dims = { w: canvas.width, h: canvas.height };
         gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
         swarm.draw(asset, (time * 1000) / (asset.interval || 1000), style, dims, asset.gray, time);
       }
@@ -95,6 +95,8 @@
         const scale = Math.min(window.devicePixelRatio || 1, 2);
         const w = Math.max(1, Math.round(preview.clientWidth * scale));
         const h = Math.max(1, Math.round(preview.clientHeight * scale));
+        dims.w = w;
+        dims.h = h;
         if (canvas.width !== w || canvas.height !== h) {
           canvas.width = w;
           canvas.height = h;

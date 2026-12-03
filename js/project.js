@@ -59,6 +59,7 @@
           motionSampleCount: state.motionExtractedCount,
           bakedGroups: state.bakedGroups,
           bakedMaxGroups: state.bakedMaxGroups,
+          recordLayout: 5,
           frames: [],
         });
         for (const frame of state.frames) {
@@ -233,11 +234,35 @@
     if (settings.contaminationPasses === 0 && manifest.settings.contaminationCleanup === undefined)
       settings.contaminationCleanup = false;
 
-    const baked = manifest.baked === null ? null : new Uint8Array(await asset(manifest.baked).arrayBuffer());
-    const playback = baked ? app.swm.read(baked.buffer) : null;
     const width = source.width,
       height = source.height;
     requireProject(Number.isInteger(width) && Number.isInteger(height), 'media dimensions');
+    let baked = null,
+      playback = null,
+      bakeWarning = '';
+    if (manifest.baked != null) {
+      try {
+        const bytes = new Uint8Array(await asset(manifest.baked).arrayBuffer());
+        const decoded = app.swm.read(bytes);
+        const matches = decoded.width === width && decoded.height === height;
+        if (source.type === 'video') {
+          requireProject(
+            matches &&
+              decoded.frames.length === source.frames?.length &&
+              (decoded.frames.length === 1 || decoded.interval === source.interval),
+            'baked SWM does not match the video',
+          );
+        } else if (source.type === 'image') {
+          requireProject(matches && decoded.frames.length === 1, 'baked SWM does not match the image');
+        }
+        baked = bytes;
+        playback = decoded;
+      } catch (error) {
+        if (source.type === 'swm')
+          throw Error('Could not open the baked SWM. This project has no editable source.');
+        bakeWarning = error.message;
+      }
+    }
     const fullLayers = [];
     async function layer(description) {
       if (description === null) return null;
@@ -253,6 +278,7 @@
       settings,
       baked,
       playback,
+      bakeWarning,
       fullLayers,
       masks: [],
       modifiers: [],
@@ -294,14 +320,8 @@
             source.crop.height > 0,
           'crop rectangle',
         );
-      if (playback)
-        requireProject(
-          playback.frames.length === source.frames.length &&
-            playback.width === width &&
-            playback.height === height &&
-            (!playback.interval || playback.interval === source.interval),
-          'baked SWM does not match the video',
-        );
+      // Raw records from projects saved before SWM5 use the previous stagger layout.
+      const restoreRecords = !bakeWarning && source.recordLayout === 5;
       project.video = new File([asset(source.file)], source.name || 'source-video', {
         type: source.mime || '',
       });
@@ -322,10 +342,13 @@
           motionSamples.push({ t: sample.t, imgColor, imgGray, img: view.gray ? imgGray : imgColor });
         }
         const data =
-          playback?.frames[index].data || (item.records === null ? null : await records(item.records));
+          playback?.frames[index].data ||
+          (restoreRecords && item.records != null ? await records(item.records) : null);
         const flags =
           playback?.frames[index].flags ||
-          (item.flags === null ? null : new Uint8Array(await asset(item.flags).arrayBuffer()));
+          (restoreRecords && item.flags != null
+            ? new Uint8Array(await asset(item.flags).arrayBuffer())
+            : null);
         requireProject(!flags || (data && flags.length === data.length / 4), 'transition flags');
         project.frames.push({
           at: item.at,
@@ -336,13 +359,13 @@
           paint: await layer(item.paint),
           data,
           flags,
-          error: item.error,
+          error: data ? item.error : null,
         });
       }
     } else if (source.type === 'image') {
       project.image = await canvas(source.color, width, height);
       project.paint = await layer(source.paint);
-      project.records = await records(source.records);
+      if (!bakeWarning) project.records = await records(source.records);
     } else requireProject(source.type === 'swm' && playback, 'unsupported media');
 
     const last = Math.max(0, project.frames.length - 1);
@@ -388,7 +411,7 @@
       if (source.type === 'image') {
         app.images.setSource(project.image, source.width, source.height);
         state.singlePaintCanvas = project.paint;
-        state.records = project.records;
+        if (project.records) state.records = project.records;
         state.hasFit = !!baked;
       } else {
         app.timeline.clearClip(true);
@@ -455,7 +478,7 @@
       if (state.source) app.images.prepare(0, true);
       state.backend.upload(state.records);
     }
-    state.fitError = view.error;
+    state.fitError = project.bakeWarning ? null : view.error;
     state.dirty = true;
     app.controls.setSourceButtons();
     app.controls.metrics();
@@ -469,7 +492,11 @@
       const project = await restoreData(file);
       app.controls.togglePriorityModal(false);
       applyProject(project);
-      app.controls.status(`Opened ${file.name || 'project'}.`);
+      const opened = `Opened ${file.name || 'project'}.`;
+      if (project.bakeWarning) app.controls.log('Embedded bake skipped: ' + project.bakeWarning);
+      app.controls.status(
+        project.bakeWarning ? opened + ' Baked data skipped. Re-bake to restore playback.' : opened,
+      );
     });
   }
 
