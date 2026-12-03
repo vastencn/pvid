@@ -35,12 +35,16 @@ globalThis.createSpeedTrack = ({ frameSpeed, setFrameSpeeds, busy = () => false 
     svg.setAttribute('aria-hidden', 'true');
     const line = document.createElementNS(svg.namespaceURI, 'polyline');
     svg.append(line);
-    body.append(guide, svg);
+    const marquee = document.createElement('span');
+    marquee.className = 'editor-speed-marquee';
+    marquee.hidden = true;
+    marquee.setAttribute('aria-hidden', 'true');
+    body.append(guide, svg, marquee);
 
     const speeds = frames.map((_, i) => frameSpeed(i));
     const xs = frames.map((_, i) => 50 * (position(i) + position(i + 1)));
     let active = Math.min(anchor, frames.length - 1);
-    let drag;
+    let drag, box;
     const nodes = frames.map((_, i) => {
       const node = document.createElement('button');
       node.type = 'button';
@@ -61,15 +65,88 @@ globalThis.createSpeedTrack = ({ frameSpeed, setFrameSpeeds, busy = () => false 
         const y = yAt(speed);
         const node = nodes[i];
         node.style.top = y + '%';
-        node.classList.toggle('is-selected', selected.has(i));
-        node.tabIndex = i === active ? 0 : -1;
         node.setAttribute('aria-valuenow', String(10 / speed));
         node.setAttribute('aria-valuetext', durationLabel(speed));
         node.title = 'Frame ' + (i + 1) + ' · ' + durationLabel(speed);
         return xs[i] + ',' + y;
       });
       line.setAttribute('points', points.join(' '));
+      drawSelection();
     }
+
+    function drawSelection() {
+      nodes.forEach((node, i) => {
+        node.classList.toggle('is-selected', selected.has(i));
+        node.tabIndex = i === active ? 0 : -1;
+      });
+    }
+
+    function graphPoint(event) {
+      const rect = body.getBoundingClientRect();
+      return {
+        x: clamp((100 * (event.clientX - rect.left)) / Math.max(rect.width, 1), 0, 100),
+        y: clamp((100 * (event.clientY - rect.top)) / Math.max(rect.height, 1), 0, 100),
+      };
+    }
+
+    function updateBox(event) {
+      const { x, y } = graphPoint(event);
+      const left = Math.min(box.origin.x, x),
+        right = Math.max(box.origin.x, x),
+        top = Math.min(box.origin.y, y),
+        bottom = Math.max(box.origin.y, y);
+      marquee.style.left = left + '%';
+      marquee.style.top = top + '%';
+      marquee.style.width = right - left + '%';
+      marquee.style.height = bottom - top + '%';
+      selected.clear();
+      if (box.additive) box.original.forEach((i) => selected.add(i));
+      xs.forEach((center, i) => {
+        if (center >= left && center <= right && yAt(speeds[i]) >= top && yAt(speeds[i]) <= bottom)
+          selected.add(i);
+      });
+      drawSelection();
+    }
+
+    body.onpointerdown = (event) => {
+      if (
+        event.target !== body ||
+        event.button !== 0 ||
+        event.pointerType === 'touch' ||
+        busy() ||
+        drag ||
+        box
+      )
+        return;
+      event.preventDefault();
+      box = {
+        id: event.pointerId,
+        origin: graphPoint(event),
+        original: new Set(selected),
+        additive: event.ctrlKey || event.metaKey,
+      };
+      marquee.hidden = false;
+      updateBox(event);
+      body.setPointerCapture(event.pointerId);
+    };
+    body.onpointermove = (event) => {
+      if (box?.id === event.pointerId) updateBox(event);
+    };
+    function finishBox(event, save) {
+      if (box?.id !== event.pointerId) return;
+      if (save) {
+        updateBox(event);
+        if (selected.size) active = anchor = Math.min(...selected);
+      } else {
+        selected.clear();
+        box.original.forEach((i) => selected.add(i));
+      }
+      box = null;
+      marquee.hidden = true;
+      drawSelection();
+    }
+    body.onpointerup = (event) => finishBox(event, true);
+    body.onpointercancel = body.onlostpointercapture = (event) => finishBox(event, false);
 
     function select(i, event) {
       active = i;
@@ -100,7 +177,7 @@ globalThis.createSpeedTrack = ({ frameSpeed, setFrameSpeeds, busy = () => false 
 
     for (const [i, node] of nodes.entries()) {
       node.onpointerdown = (event) => {
-        if (event.button !== 0 || busy() || drag) return;
+        if (event.button !== 0 || busy() || drag || box) return;
         event.preventDefault();
         select(i, event);
         node.focus({ preventScroll: true });
@@ -139,7 +216,7 @@ globalThis.createSpeedTrack = ({ frameSpeed, setFrameSpeeds, busy = () => false 
       node.onpointerup = (event) => finish(event, true);
       node.onpointercancel = node.onlostpointercapture = (event) => finish(event, false);
       node.onkeydown = (event) => {
-        if (busy() || drag) return;
+        if (busy() || drag || box) return;
         const { key } = event;
         if (key === 'ArrowLeft' || key === 'ArrowRight') {
           event.preventDefault();

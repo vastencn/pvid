@@ -80,6 +80,7 @@ import { mountTimeline } from './gallery-timeline.js';
       let looping = false;
       let ended = false;
       let timeline;
+      let savedTiming = { frameSpeeds: asset.frameSpeeds, playSpeed: asset.config.playSpeed };
       const dots = tile.querySelector('[data-spec="dots"]');
       const length = tile.querySelector('[data-spec="length"]');
       let dotCount;
@@ -143,13 +144,22 @@ import { mountTimeline } from './gallery-timeline.js';
       function setSpeeds(changes) {
         const frameSpeeds = asset.frameSpeeds.slice();
         for (const [frame, speed] of changes) frameSpeeds[frame] = speed;
-        if (frameSpeeds.every((speed, i) => speed === asset.frameSpeeds[i])) return;
+        setTiming(frameSpeeds, asset.config.playSpeed);
+      }
+
+      function setTiming(frameSpeeds, playSpeed) {
+        if (
+          playSpeed === asset.config.playSpeed &&
+          frameSpeeds.every((speed, i) => speed === asset.frameSpeeds[i])
+        )
+          return;
         const frame = Math.floor(SWMPlayer.cursorAt(asset, time));
         const frameStart = asset.frameTimes[frame];
         const frameEnd = asset.frameTimes[frame + 1];
         const fraction = (time - frameStart) / (frameEnd - frameStart);
-        Object.assign(asset, SWMPlayer.timingFor(frameSpeeds, asset.interval, asset.config.playSpeed));
+        Object.assign(asset, SWMPlayer.timingFor(frameSpeeds, asset.interval, playSpeed));
         asset.frameSpeeds = frameSpeeds;
+        asset.config.playSpeed = playSpeed;
         const nextStart = asset.frameTimes[frame];
         seek(nextStart + fraction * (asset.frameTimes[frame + 1] - nextStart));
         length.textContent = formatSeconds.format(asset.totalDuration) + ' s';
@@ -188,9 +198,21 @@ import { mountTimeline } from './gallery-timeline.js';
         'swarm-settings-' + index,
         clip,
         revision,
-        () => Array.from(asset.frameSpeeds),
+        {
+          snapshot: () => ({ frameSpeeds: Array.from(asset.frameSpeeds), playSpeed: asset.config.playSpeed }),
+          accept: ({ frameSpeeds, playSpeed }) => {
+            savedTiming = { frameSpeeds: Uint8Array.from(frameSpeeds), playSpeed };
+          },
+        },
       );
-      timeline = mountTimeline(tile, title, index, { asset, seek, setSpeeds, profile });
+      timeline = mountTimeline(tile, title, index, {
+        asset,
+        seek,
+        setSpeeds,
+        profile,
+        setGlobalSpeed: (speed) => setTiming(asset.frameSpeeds, Math.fround(speed)),
+        resetSpeeds: () => setTiming(savedTiming.frameSpeeds, savedTiming.playSpeed),
+      });
       for (const [key, value] of Object.entries({
         size: formatNumber.format(size) + ' B',
         swarms: formatNumber.format(asset.config.count),

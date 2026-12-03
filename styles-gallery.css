@@ -93,13 +93,15 @@ h1 {
 }
 
 .timeline-scrub,
+.timeline-global,
 .timeline-actions {
   display: flex;
   align-items: center;
   gap: 0.7rem;
 }
 
-.timeline-seek {
+.timeline-seek,
+.timeline-global-speed {
   flex: 1;
   min-width: 0;
   margin: 0;
@@ -108,9 +110,20 @@ h1 {
 
 .timeline-time,
 .timeline-hint,
+.timeline-global,
 .timeline-status {
   color: var(--speed-muted);
   font-size: 0.8rem;
+}
+
+.timeline-global {
+  margin-top: 0.7rem;
+}
+
+.timeline-global-value {
+  min-width: 3.5em;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 
 .timeline-time {
@@ -134,6 +147,7 @@ h1 {
 
 .timeline-actions {
   margin-top: 0.7rem;
+  flex-wrap: wrap;
 }
 
 .timeline-status {

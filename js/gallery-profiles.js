@@ -117,6 +117,7 @@ form.onsubmit = async (event) => {
   }
   const value = name.value.trim();
   const useCurrent = update.checked;
+  const updateTiming = current === 'update-file' ? tile.snapshotTiming() : undefined;
   const result = await run(() => {
     switch (current) {
       case 'save':
@@ -133,14 +134,14 @@ form.onsubmit = async (event) => {
           name: value,
           clip: tile.clip,
           settings: tile.snapshot(),
-          frameSpeeds: tile.snapshotTiming(),
+          ...tile.snapshotTiming(),
         });
       case 'update-file':
         return galleryRequest('asset', 'PUT', {
           clip: tile.clip,
           revision: tile.currentRevision(),
           settings: tile.snapshot(),
-          frameSpeeds: tile.snapshotTiming(),
+          ...updateTiming,
         });
     }
   });
@@ -151,7 +152,7 @@ form.onsubmit = async (event) => {
     return;
   }
   if (current === 'update-file') {
-    tile.acceptUpdate(result);
+    tile.acceptUpdate(result, updateTiming);
     tile.report('File settings updated.');
   } else {
     tile.report(current === 'export' ? 'Saved ' + result.path : 'Saved profile “' + result.name + '”.');

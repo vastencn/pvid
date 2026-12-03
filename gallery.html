@@ -98,12 +98,18 @@
             <output class="timeline-time"></output>
           </div>
           <p class="timeline-hint">
-            Drag up to lengthen. Shift-click a range or Ctrl/⌘-click individual frames.
+            Drag a box on empty space to select frames. Drag selected points up to lengthen them.
           </p>
           <div class="timeline-scroll">
             <div class="timeline-speed"></div>
           </div>
+          <label class="timeline-global">
+            <span>Global speed</span>
+            <input class="timeline-global-speed" type="range" min="-100" max="100" step="1" value="0" />
+            <output class="timeline-global-value">1×</output>
+          </label>
           <div class="timeline-actions">
+            <button type="button" class="timeline-reset">Reset to file timing</button>
             <button type="button" class="timeline-update">Update file</button>
             <p class="timeline-status" role="status"></p>
           </div>

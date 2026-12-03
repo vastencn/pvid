@@ -2,6 +2,16 @@
   position: relative;
   min-height: 88px;
   background: #151a24;
+  cursor: crosshair;
+}
+
+.editor-speed-marquee {
+  position: absolute;
+  z-index: 1;
+  box-sizing: border-box;
+  border: 1px solid var(--speed-accent, var(--accent));
+  background: #9bd8ff34;
+  pointer-events: none;
 }
 
 .editor-speed-track svg {
