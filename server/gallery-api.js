@@ -209,21 +209,31 @@ export function galleryApi(dataRoot) {
         return { file, bytes: await readFile(file) };
       }
 
-      function applyStyle(bytes, settings) {
+      function applyStyle(bytes, settings, frameSpeeds) {
+        let asset;
         try {
-          SWMPlayer.parseSWM(bytes);
+          asset = SWMPlayer.parseSWM(bytes);
         } catch (error) {
           fail(400, error.message);
+        }
+        if (frameSpeeds !== undefined) {
+          if (
+            !Array.isArray(frameSpeeds) ||
+            frameSpeeds.length !== asset.frames.length ||
+            !frameSpeeds.every((speed) => Number.isInteger(speed) && speed >= 1 && speed <= 255)
+          )
+            fail(400, 'Frame timing must include one valid speed byte for every keyframe.');
+          bytes.set(frameSpeeds, 100);
         }
         writeGalleryStyle(bytes, settings);
       }
 
-      function updateClip(clip, revision, settings) {
+      function updateClip(clip, revision, settings, frameSpeeds) {
         const update = assetUpdates.then(async () => {
           const { file, bytes } = await readClip(clip);
           if (revision !== revisionOf(bytes))
             fail(409, 'The SWM file has changed. Reload the gallery before updating it.');
-          applyStyle(bytes, settings);
+          applyStyle(bytes, settings, frameSpeeds);
           const saved = SWMPlayer.parseSWM(bytes);
           await replaceFile(file, bytes);
           return { revision: revisionOf(bytes), settings: galleryStyle(saved.config) };
@@ -252,9 +262,9 @@ export function galleryApi(dataRoot) {
           return res.end(bytes);
         }
         if (url.pathname === '/api/gallery/asset' && req.method === 'PUT') {
-          const { clip, revision, settings } = (await body(req)) ?? {};
+          const { clip, revision, settings, frameSpeeds } = (await body(req)) ?? {};
           if (typeof revision !== 'string') fail(400, 'Reload the gallery before updating this SWM file.');
-          return json(res, 200, await updateClip(clip, revision, style(settings)));
+          return json(res, 200, await updateClip(clip, revision, style(settings), frameSpeeds));
         }
         if (url.pathname === '/api/gallery/exports' && req.method === 'POST') {
           const data = await body(req);
@@ -267,7 +277,7 @@ export function galleryApi(dataRoot) {
           )
             fail(400, 'Use 1 to 80 letters, numbers, dots, underscores, or dashes for the file name.');
           const { bytes } = await readClip(clip);
-          applyStyle(bytes, style(data.settings));
+          applyStyle(bytes, style(data.settings), data.frameSpeeds);
           await mkdir(exports, { recursive: true });
           if (!inside(await realpath(root), await realpath(exports)))
             fail(403, 'Export folder is outside the project.');

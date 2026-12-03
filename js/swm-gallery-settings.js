@@ -4,7 +4,7 @@
 import { choices, sliders, galleryStyle } from './gallery-style.js';
 import { openProfileDialog } from './gallery-profiles.js';
 
-export function mountSettings(tile, title, config, style, redraw, id, clip, revision) {
+export function mountSettings(tile, title, config, style, redraw, id, clip, revision, getFrameSpeeds) {
   const toggle = tile.querySelector('.settings-toggle');
   const panel = tile.querySelector('.swarm-settings');
   const fields = tile.querySelector('.swarm-fields');
@@ -72,6 +72,7 @@ export function mountSettings(tile, title, config, style, redraw, id, clip, revi
 
   const report = (message) => {
     tile.querySelector('.settings-status').textContent = message;
+    tile.querySelector('.timeline-status').textContent = message;
   };
   tile.querySelector('.settings-reset').onclick = () => {
     apply(config);
@@ -86,6 +87,7 @@ export function mountSettings(tile, title, config, style, redraw, id, clip, revi
         .replace(/\.swm$/i, '')
         .replace(/[^a-z0-9._-]+/gi, '-') + '-styled',
     snapshot: () => galleryStyle(style),
+    snapshotTiming: getFrameSpeeds,
     currentRevision: () => revision,
     acceptUpdate(saved) {
       revision = saved.revision;
@@ -103,4 +105,5 @@ export function mountSettings(tile, title, config, style, redraw, id, clip, revi
   ]) {
     tile.querySelector('.settings-' + button).onclick = () => openProfileDialog(mode, profileContext);
   }
+  return profileContext;
 }

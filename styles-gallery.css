@@ -78,6 +78,68 @@ h1 {
   min-width: 0;
 }
 
+.clip-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.clip-timeline {
+  --speed-accent: #9bd8ff;
+  --speed-muted: #b8c0cf;
+  border-top: 1px solid #303747;
+  padding: 0.75rem 1rem 1rem;
+  background: #151925;
+}
+
+.timeline-scrub,
+.timeline-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+}
+
+.timeline-seek {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  accent-color: var(--speed-accent);
+}
+
+.timeline-time,
+.timeline-hint,
+.timeline-status {
+  color: var(--speed-muted);
+  font-size: 0.8rem;
+}
+
+.timeline-time {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.timeline-hint {
+  margin: 0.65rem 0 0.35rem;
+}
+
+.timeline-scroll {
+  overflow: auto;
+  border: 1px solid #303747;
+  border-radius: 0.35rem;
+}
+
+.timeline-speed {
+  width: max(100%, calc(var(--frames, 1) * 20px));
+}
+
+.timeline-actions {
+  margin-top: 0.7rem;
+}
+
+.timeline-status {
+  margin: 0;
+}
+
 .clip h2 {
   margin: 0;
   font-size: 1rem;

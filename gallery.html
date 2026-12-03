@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>SWM Gallery</title>
     <link rel="stylesheet" href="styles-gallery.css" />
+    <link rel="stylesheet" href="styles-speed-track.css" />
     <script type="module" src="js/swm-gallery.js"></script>
   </head>
   <body>
@@ -66,6 +67,10 @@
                 <dd data-spec="swarms"></dd>
               </div>
               <div>
+                <dt>Dots</dt>
+                <dd data-spec="dots"></dd>
+              </div>
+              <div>
                 <dt>Frames</dt>
                 <dd data-spec="frames"></dd>
               </div>
@@ -75,8 +80,34 @@
               </div>
             </dl>
           </div>
-          <button type="button" class="settings-toggle" aria-expanded="false" disabled>Settings</button>
+          <div class="clip-tools">
+            <button type="button" class="settings-toggle" aria-expanded="false" disabled>Settings</button>
+            <button type="button" class="timeline-toggle" aria-expanded="false" disabled>Timeline</button>
+          </div>
         </div>
+        <section class="clip-timeline" aria-label="Clip timeline" hidden>
+          <div class="timeline-scrub">
+            <input
+              class="timeline-seek"
+              type="range"
+              min="0"
+              step="any"
+              value="0"
+              aria-label="Playback position"
+            />
+            <output class="timeline-time"></output>
+          </div>
+          <p class="timeline-hint">
+            Drag up to lengthen. Shift-click a range or Ctrl/⌘-click individual frames.
+          </p>
+          <div class="timeline-scroll">
+            <div class="timeline-speed"></div>
+          </div>
+          <div class="timeline-actions">
+            <button type="button" class="timeline-update">Update file</button>
+            <p class="timeline-status" role="status"></p>
+          </div>
+        </section>
         <section class="swarm-settings" aria-label="Swarm settings" hidden>
           <div class="settings-toolbar">
             <div class="settings-stack">

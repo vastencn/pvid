@@ -3,6 +3,7 @@ import './swm-player.js';
 import './swm-stage3d.js';
 import { galleryRequest } from './gallery-client.js';
 import { mountSettings } from './swm-gallery-settings.js';
+import { mountTimeline } from './gallery-timeline.js';
 
 (() => {
   const gallery = document.getElementById('gallery');
@@ -74,11 +75,14 @@ import { mountSettings } from './swm-gallery-settings.js';
 
       const style = { fov: 50, ...asset.config };
       const dims = { w: canvas.width, h: canvas.height };
-      const duration = asset.duration;
       let time = 0;
       let start;
       let looping = false;
       let ended = false;
+      let timeline;
+      const dots = tile.querySelector('[data-spec="dots"]');
+      const length = tile.querySelector('[data-spec="length"]');
+      let dotCount;
       camera = SWMContainer.createCamera({
         cfg: style,
         getCanvas: () => canvas,
@@ -97,6 +101,12 @@ import { mountSettings } from './swm-gallery-settings.js';
         gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
         const projection = camera.matrices(dims.w, dims.h, true);
         swarm.draw(asset, SWMPlayer.cursorAt(asset, time), style, dims, asset.gray, time, projection);
+        const totalDots = asset.config.count * (1 + style.inner + style.outer);
+        if (totalDots !== dotCount) {
+          dotCount = totalDots;
+          dots.textContent = formatNumber.format(dotCount);
+        }
+        timeline?.sync(time);
       }
       function resize() {
         const scale = Math.min(window.devicePixelRatio || 1, 2);
@@ -113,7 +123,8 @@ import { mountSettings } from './swm-gallery-settings.js';
       }
       function draw(now) {
         const elapsed = Math.max(0, (now - start) / 1000);
-        time = looping ? elapsed % asset.totalDuration : duration ? Math.min(duration, elapsed) : elapsed;
+        const duration = asset.totalDuration;
+        time = looping ? elapsed % duration : duration ? Math.min(duration, elapsed) : elapsed;
         render();
         if (!looping && duration && time >= duration) {
           ended = true;
@@ -121,6 +132,30 @@ import { mountSettings } from './swm-gallery-settings.js';
           setButton('Replay');
         } else raf = requestAnimationFrame(draw);
       }
+      function seek(value) {
+        time = Math.min(asset.totalDuration, Math.max(0, value));
+        ended = false;
+        if (raf === undefined) setButton('Play');
+        else start = performance.now() - time * 1000;
+        render();
+      }
+
+      function setSpeeds(changes) {
+        const frameSpeeds = asset.frameSpeeds.slice();
+        for (const [frame, speed] of changes) frameSpeeds[frame] = speed;
+        if (frameSpeeds.every((speed, i) => speed === asset.frameSpeeds[i])) return;
+        const frame = Math.floor(SWMPlayer.cursorAt(asset, time));
+        const frameStart = asset.frameTimes[frame];
+        const frameEnd = asset.frameTimes[frame + 1];
+        const fraction = (time - frameStart) / (frameEnd - frameStart);
+        Object.assign(asset, SWMPlayer.timingFor(frameSpeeds, asset.interval, asset.config.playSpeed));
+        asset.frameSpeeds = frameSpeeds;
+        const nextStart = asset.frameTimes[frame];
+        seek(nextStart + fraction * (asset.frameTimes[frame + 1] - nextStart));
+        length.textContent = formatSeconds.format(asset.totalDuration) + ' s';
+        timeline.refreshTiming();
+      }
+
       button.onclick = () => {
         if (raf !== undefined) {
           cancelAnimationFrame(raf);
@@ -128,7 +163,7 @@ import { mountSettings } from './swm-gallery-settings.js';
           setButton('Play');
           return;
         }
-        if (ended) time = 0;
+        if (ended || (asset.totalDuration && time >= asset.totalDuration)) time = 0;
         ended = false;
         start = performance.now() - time * 1000;
         setButton('Pause');
@@ -144,18 +179,29 @@ import { mountSettings } from './swm-gallery-settings.js';
       camera.bindControls();
       observer = new ResizeObserver(resize);
       observer.observe(preview);
-      mountSettings(tile, title, asset.config, style, render, 'swarm-settings-' + index, clip, revision);
+      const profile = mountSettings(
+        tile,
+        title,
+        asset.config,
+        style,
+        render,
+        'swarm-settings-' + index,
+        clip,
+        revision,
+        () => Array.from(asset.frameSpeeds),
+      );
+      timeline = mountTimeline(tile, title, index, { asset, seek, setSpeeds, profile });
       for (const [key, value] of Object.entries({
         size: formatNumber.format(size) + ' B',
         swarms: formatNumber.format(asset.config.count),
         frames: formatNumber.format(asset.frames.length),
-        length: formatSeconds.format(duration) + ' s',
+        length: formatSeconds.format(asset.totalDuration) + ' s',
       }))
         tile.querySelector('[data-spec="' + key + '"]').textContent = value;
       tile.querySelector('.clip-specs').hidden = false;
       message.hidden = true;
       button.disabled = false;
-      loopButton.disabled = !duration;
+      loopButton.disabled = !asset.totalDuration;
       home.disabled = false;
       setButton('Play');
       return dispose;

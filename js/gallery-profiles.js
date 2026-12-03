@@ -41,7 +41,7 @@ function show(next) {
   if (next === 'delete') get('confirm').textContent = 'Delete “' + selected.name + '”?';
   if (next === 'update-file') {
     get('confirm').textContent =
-      'Replace the saved swarm settings in “' + context.clip + '” with the current settings?';
+      'Save the current swarm settings and frame timing to “' + context.clip + '”?';
   }
   update.checked = false;
   edit.hidden = remove.hidden = next !== 'load';
@@ -129,12 +129,18 @@ form.onsubmit = async (event) => {
       case 'delete':
         return galleryRequest('profiles/' + selected.id, 'DELETE');
       case 'export':
-        return galleryRequest('exports', 'POST', { name: value, clip: tile.clip, settings: tile.snapshot() });
+        return galleryRequest('exports', 'POST', {
+          name: value,
+          clip: tile.clip,
+          settings: tile.snapshot(),
+          frameSpeeds: tile.snapshotTiming(),
+        });
       case 'update-file':
         return galleryRequest('asset', 'PUT', {
           clip: tile.clip,
           revision: tile.currentRevision(),
           settings: tile.snapshot(),
+          frameSpeeds: tile.snapshotTiming(),
         });
     }
   });
