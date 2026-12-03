@@ -9,7 +9,12 @@ export function mountSourceEditor(onComplete) {
   const status = editor.querySelector('.source-status');
   const crop = editor.querySelector('.source-crop');
   const selection = editor.querySelector('.source-range');
+  const form = document.querySelector('#gallery-create');
+  const sourceChoice = form.querySelector('select');
+  const create = form.querySelector('button');
+  const sourceStatus = form.querySelector('[role="status"]');
   const dialog = document.querySelector('#rebake-dialog');
+  const title = dialog.querySelector('h2');
   const message = dialog.querySelector('[role="status"]');
   const progress = dialog.querySelector('progress');
   const close = dialog.querySelector('button');
@@ -87,19 +92,40 @@ export function mountSourceEditor(onComplete) {
   dialog.oncancel = (event) => {
     if (close.disabled) event.preventDefault();
   };
-  crop.onclick = async () => {
-    video.pause();
+
+  async function refresh() {
+    const selected = sourceChoice.value;
+    sourceChoice.disabled = create.disabled = true;
+    sourceStatus.textContent = '';
+    try {
+      const files = await galleryRequest('sources');
+      sourceChoice.replaceChildren(
+        new Option(files.length ? 'Select a video' : 'No unused videos', ''),
+        ...files.map((file) => new Option(file, file)),
+      );
+      sourceChoice.disabled = files.length === 0;
+      if (files.includes(selected)) sourceChoice.value = selected;
+      create.disabled = !sourceChoice.value;
+    } catch (error) {
+      sourceStatus.textContent = 'Could not list source videos. ' + error.message;
+    }
+  }
+
+  async function runBake({ action, endpoint, payload, preparing, cropping }) {
+    title.textContent = action;
     close.disabled = true;
     progress.removeAttribute('value');
-    message.textContent = 'Creating the cropped video…';
+    message.textContent = preparing;
     dialog.showModal();
     try {
-      let job = await galleryRequest('rebakes', 'POST', { gallery: group.id, start, end });
-      while (job.phase === 'cropping' || job.phase === 'baking') {
+      let job = await galleryRequest(endpoint, 'POST', payload);
+      while (job.phase !== 'complete' && job.phase !== 'failed') {
         if (job.phase === 'baking') {
           progress.max = job.total;
-          progress.value = job.index - 1;
-          message.textContent = `Rebaking ${job.index} of ${job.total} · ${job.label}`;
+          progress.value = job.completed;
+          message.textContent = cropping
+            ? `Rebaking ${job.index} of ${job.total} · ${job.label}`
+            : `${job.completed} of ${job.total} clips baked`;
         }
         await new Promise((resolve) => setTimeout(resolve, 500));
         job = await galleryRequest('rebakes/' + job.id);
@@ -111,9 +137,35 @@ export function mountSourceEditor(onComplete) {
     } catch (error) {
       message.textContent = error.message;
     } finally {
+      await refresh();
       close.disabled = false;
     }
+  }
+
+  sourceChoice.onchange = () => {
+    create.disabled = !sourceChoice.value;
+  };
+  form.onsubmit = (event) => {
+    event.preventDefault();
+    if (!sourceChoice.value) return;
+    void runBake({
+      action: 'Create gallery',
+      endpoint: 'bakes',
+      payload: { video: sourceChoice.value },
+      preparing: 'Preparing ' + sourceChoice.value + '…',
+    });
+  };
+  crop.onclick = () => {
+    video.pause();
+    void runBake({
+      action: 'Crop & rebake',
+      endpoint: 'rebakes',
+      payload: { gallery: group.id, start, end },
+      preparing: 'Creating the cropped video…',
+      cropping: true,
+    });
   };
 
+  void refresh();
   return { select };
 }

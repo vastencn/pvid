@@ -304,6 +304,14 @@ export function galleryApi(dataRoot) {
           return json(res, 200, await catalog(galleries, exports));
         if (url.pathname === '/api/gallery/source' && ['GET', 'HEAD'].includes(req.method))
           return sources.stream(req, res, url.searchParams.get('gallery'));
+        if (url.pathname === '/api/gallery/sources' && req.method === 'GET')
+          return json(
+            res,
+            200,
+            (await sources.available()).map(({ name }) => name),
+          );
+        if (url.pathname === '/api/gallery/bakes' && req.method === 'POST')
+          return json(res, 202, await sources.create((await body(req))?.video));
         if (url.pathname === '/api/gallery/rebakes' && req.method === 'POST')
           return json(res, 202, await sources.start((await body(req)) ?? {}));
         const rebake = /^\/api\/gallery\/rebakes\/([a-f\d-]{36})$/.exec(url.pathname);

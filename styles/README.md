@@ -2,6 +2,8 @@
 
 Use Node.js 22 or newer and Edge or Chrome. The batch command uses V2’s own video import, baker, and SWM6 exporter in a headless browser.
 
+In the gallery, choose an unused file from the **Source video** dropdown and click **Create gallery**. The app bakes the seven Style 1 clips and opens the new gallery when the run finishes.
+
 ```powershell
 npm run bake:gallery -- vids/stacking.mp4 --style 1 --jobs 3
 ```

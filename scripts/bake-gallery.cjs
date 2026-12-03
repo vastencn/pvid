@@ -166,6 +166,7 @@ async function bakeGallery(
   const staging = await fs.mkdtemp(path.join(exportFolder, '.bake-'));
   const clips = profiles.map(({ id, title }) => ({ title: id + ' · ' + title, src: id + '.swm' }));
   let next = 0,
+    completed = 0,
     failure;
   try {
     await import('../js/swm-player.js');
@@ -177,12 +178,13 @@ async function bakeGallery(
           const output = path.join(staging, clips[index].src);
           try {
             const label = clips[index].title;
-            onProgress({ index: index + 1, total: profiles.length, label });
+            onProgress({ index: index + 1, total: profiles.length, label, completed });
             console.log('Baking ' + label);
             await bake(video, output, profile.input);
             const asset = globalThis.SWMPlayer.parseSWM(await fs.readFile(output));
             if (!asset.frames.some((frame) => frame.some((word, i) => i % 2 && word & 255)))
               throw Error('The bake did not produce any visible particles.');
+            onProgress({ completed: ++completed, total: profiles.length });
           } catch (error) {
             failure ??= error;
           }

@@ -19,6 +19,14 @@
           </label>
         </div>
         <p id="gallery-status" role="status">Open this page using start-gallery.bat.</p>
+        <form id="gallery-create" class="gallery-create">
+          <label class="gallery-choice">
+            Source video
+            <select id="gallery-source-choice" required disabled></select>
+          </label>
+          <button type="submit" disabled>Create gallery</button>
+          <p role="status"></p>
+        </form>
       </header>
       <section id="source-editor" class="source-editor" aria-labelledby="source-title" hidden>
         <video preload="metadata" playsinline controls aria-label="Original video"></video>
@@ -43,7 +51,7 @@
     <dialog id="rebake-dialog" aria-labelledby="rebake-title">
       <h2 id="rebake-title">Crop &amp; rebake</h2>
       <p role="status"></p>
-      <progress aria-label="Gallery rebake progress"></progress>
+      <progress aria-label="Gallery bake progress"></progress>
       <form method="dialog"><button type="submit" disabled>Close</button></form>
     </dialog>
     <template id="clip-template">

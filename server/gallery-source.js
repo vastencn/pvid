@@ -11,34 +11,44 @@ const formats = new Map([
   ['.mov', 'video/quicktime'],
   ['.webm', 'video/webm'],
 ]);
+const defaultStyles = ['1'];
+const sameName = (a, b) => (process.platform === 'win32' ? a.toLowerCase() === b?.toLowerCase() : a === b);
 
 export function gallerySources(root, readCatalog, fail) {
   let job;
 
-  async function find(id) {
-    const group = (await readCatalog()).find((entry) => entry.id === id);
-    if (!group?.styles?.length || (!group.sourceFile && !group.source)) return null;
+  async function sourceFiles() {
     const directory = join(await realpath(root), 'vids');
     const files = await readdir(directory, { withFileTypes: true }).catch((error) => {
       if (error.code === 'ENOENT') return [];
       throw error;
     });
-    const matches = files.filter((file) => {
-      const { name } = file;
-      return (
-        file.isFile() &&
-        formats.has(extname(name).toLowerCase()) &&
-        (group.sourceFile ? name === group.sourceFile : parse(name).name === group.source)
-      );
-    });
-    if (matches.length !== 1 || (await realpath(directory)) !== directory) return null;
-    const name = matches[0].name;
+    if (!files.length || (await realpath(directory)) !== directory) return [];
+    return files
+      .filter((entry) => entry.isFile() && formats.has(extname(entry.name).toLowerCase()))
+      .map(({ name }) => ({ name, path: join(directory, name), directory }));
+  }
+
+  function matchesGallery(name, group) {
+    return group.sourceFile ? sameName(name, group.sourceFile) : sameName(parse(name).name, group.source);
+  }
+
+  async function available() {
+    const [files, groups] = await Promise.all([sourceFiles(), readCatalog()]);
+    return files
+      .filter(({ name }) => !groups.some((group) => matchesGallery(name, group)))
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  }
+
+  async function find(id) {
+    const group = (await readCatalog()).find((entry) => entry.id === id);
+    if (!group?.styles?.length || (!group.sourceFile && !group.source)) return null;
+    const matches = (await sourceFiles()).filter(({ name }) => matchesGallery(name, group));
+    if (matches.length !== 1) return null;
     return {
-      name,
-      path: join(directory, name),
-      directory,
+      ...matches[0],
       styles: group.styles,
-      sourceStem: group.sourceFolder ?? parse(name).name,
+      sourceStem: group.sourceFolder ?? parse(matches[0].name).name,
     };
   }
 
@@ -79,12 +89,38 @@ export function gallerySources(root, readCatalog, fail) {
       fail(400, 'Select at least 0.04 seconds of source video.');
     const source = await find(gallery);
     if (!source) fail(404, 'No source video is linked to this gallery.');
-    if (job?.phase === 'cropping' || job?.phase === 'baking')
-      fail(409, 'A gallery rebake is already running.');
-    const id = randomUUID();
-    job = { id, phase: 'cropping' };
+    job = newJob('cropping');
     void rebake(job, source, start, end);
     return job;
+  }
+
+  async function create(video) {
+    if (typeof video !== 'string' || !video) fail(400, 'Select a source video.');
+    const source = (await available()).find(({ name }) => name === video);
+    if (!source) fail(409, 'This video is unavailable or already has a gallery.');
+    job = newJob('preparing');
+    void bake(job, source.path, defaultStyles, 3);
+    return job;
+  }
+
+  function newJob(phase) {
+    if (job && job.phase !== 'failed' && job.phase !== 'complete')
+      fail(409, 'A gallery bake is already running.');
+    return { id: randomUUID(), phase };
+  }
+
+  async function bake(status, input, styles, workers, sourceStem) {
+    try {
+      status.gallery = await workflow.bakeGallery(input, styles, workers, {
+        outputRoot: root,
+        sourceStem,
+        onProgress: (progress) => Object.assign(status, progress, { phase: 'baking' }),
+      });
+      status.phase = 'complete';
+    } catch (error) {
+      status.error = error.message;
+      status.phase = 'failed';
+    }
   }
 
   async function rebake(status, source, start, end) {
@@ -92,25 +128,21 @@ export function gallerySources(root, readCatalog, fail) {
     const output = join(source.directory, name);
     try {
       await crop(source.path, output, start, end);
-      status.gallery = await workflow.bakeGallery(output, source.styles, 1, {
-        outputRoot: root,
-        sourceStem: source.sourceStem,
-        onProgress: (progress) => Object.assign(status, progress, { phase: 'baking' }),
-      });
-      status.phase = 'complete';
     } catch (error) {
-      if (status.phase === 'cropping') await rm(output, { force: true }).catch(() => {});
+      await rm(output, { force: true }).catch(() => {});
       status.error = error.message;
       status.phase = 'failed';
+      return;
     }
+    await bake(status, output, source.styles, 1, source.sourceStem);
   }
 
   function status(id) {
-    if (!job || job.id !== id) fail(404, 'Rebake job not found.');
+    if (!job || job.id !== id) fail(404, 'Gallery bake job not found.');
     return job;
   }
 
-  return { stream, start, status };
+  return { available, create, stream, start, status };
 }
 
 async function crop(input, output, start, end) {
