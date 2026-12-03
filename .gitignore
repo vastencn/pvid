@@ -1,2 +1,17 @@
 node_modules/
 .gallery-data/
+/projects/
+/vids/
+/exports/
+/galleries/
+/gallery-one.html
+*.swm
+*.swmp
+*.jpg
+*.jpeg
+*.png
+*.gif
+*.webp
+*.mp4
+*.webm
+*.mov
