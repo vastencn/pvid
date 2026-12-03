@@ -80,41 +80,90 @@ function bake(input, output, profile) {
   });
 }
 
-async function publish(galleries, staging, manifest) {
+async function galleryNumbers(galleries) {
+  const entries = await fs.readdir(galleries, { withFileTypes: true });
+  const directories = entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name);
+  const groups = await Promise.all(
+    directories
+      .filter((name) => !name.startsWith('.'))
+      .map((name) => fs.readdir(path.join(galleries, name), { withFileTypes: true })),
+  );
+  return [
+    ...directories,
+    ...groups.flatMap((entries) => entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name)),
+  ].map((name) => (name === 'gallery-one' ? 1 : Number(/^(?:\.publish-)?([1-9]\d*)$/.exec(name)?.[1]) || 0));
+}
+
+async function publish(galleries, exportFolder, staging, folder, manifest) {
+  const galleryFolder = await childDirectory(galleries, folder);
   while (true) {
-    const entries = await fs.readdir(galleries);
-    const numbers = entries.filter((name) => /^[1-9]\d*$/.test(name)).map(Number);
-    if (entries.includes('gallery-one')) numbers.push(1);
-    const n = 1 + Math.max(0, ...numbers);
-    const target = path.join(galleries, String(n));
-    const json = path.join(staging, 'gallery.json');
-    await fs.writeFile(
-      json,
-      JSON.stringify({ version: 1, title: 'Gallery ' + n + ' · ' + manifest.source, ...manifest }, null, 2) +
-        '\n',
-    );
+    const assetRuns = (await fs.readdir(exportFolder)).filter((name) => /^[1-9]\d*$/.test(name));
+    const n = 1 + Math.max(0, ...(await galleryNumbers(galleries)), ...assetRuns.map(Number));
+    const reservation = path.join(galleries, '.publish-' + n);
+    let published = false;
     try {
-      await fs.rename(staging, target);
-      return target;
+      await fs.mkdir(reservation);
     } catch (error) {
-      // Another completed run may have published this number first.
-      if (!(await fs.stat(target).catch(() => null))?.isDirectory()) throw error;
+      if (error.code === 'EEXIST') continue;
+      throw error;
+    }
+    try {
+      // A concurrent publisher may have completed between listing and reserving this number.
+      if ((await galleryNumbers(galleries)).filter((number) => number === n).length > 1) continue;
+      const id = folder + '/' + n;
+      const assets = path.join(exportFolder, String(n));
+      const gallery = path.join(galleryFolder, String(n));
+      const info = {
+        version: 1,
+        title: 'Gallery ' + n + ' · ' + manifest.source,
+        exportFolder: id,
+        ...manifest,
+      };
+      await writeJson(path.join(reservation, 'gallery.json'), info);
+      await fs.rename(staging, assets);
+      try {
+        await fs.rename(reservation, gallery);
+        published = true;
+      } catch (error) {
+        await fs.rename(assets, staging);
+        throw error;
+      }
+      return { id, assets, gallery };
+    } finally {
+      if (!published) await fs.rm(reservation, { recursive: true, force: true });
     }
   }
 }
 
-async function bakeGallery(input, styles, jobs, { outputRoot = root, onProgress = () => {} } = {}) {
+async function childDirectory(parent, name) {
+  const directory = path.join(parent, name);
+  await fs.mkdir(directory, { recursive: true });
+  if ((await fs.realpath(directory)) !== directory) throw Error('Unexpected output directory: ' + directory);
+  return directory;
+}
+
+async function bakeGallery(
+  input,
+  styles,
+  jobs,
+  { outputRoot = root, onProgress = () => {}, sourceStem } = {},
+) {
   const video = path.resolve(input);
   await fs.access(video);
   const profiles = (await Promise.all(styles.map((id) => readPack(styleId(id))))).flat();
   if (new Set(profiles.map(({ id }) => id)).size !== profiles.length) throw Error('Duplicate profile IDs.');
-  const target = path.join(outputRoot, 'galleries');
-  await fs.mkdir(target, { recursive: true });
-  const galleries = await fs.realpath(target);
-  if (galleries !== path.join(await fs.realpath(outputRoot), 'galleries'))
-    throw Error('The galleries directory must be inside this project.');
-  const staging = await fs.mkdtemp(path.join(galleries, '.bake-'));
   const source = path.basename(video, path.extname(video));
+  // Keep the source stem in ordinary cases and make unusual stems safe as folder names.
+  const folder =
+    (sourceStem ?? source)
+      .replace(/[<>:"/\\|?*\x00-\x1f]/g, '_')
+      .replace(/[. ]+$/, '')
+      .replace(/^\.+/, '_') || 'video';
+  const output = await fs.realpath(outputRoot);
+  const galleries = await childDirectory(output, 'galleries');
+  const exports = await childDirectory(output, 'exports');
+  const exportFolder = await childDirectory(exports, folder);
+  const staging = await fs.mkdtemp(path.join(exportFolder, '.bake-'));
   const clips = profiles.map(({ id, title }) => ({ title: id + ' · ' + title, src: id + '.swm' }));
   let next = 0,
     failure;
@@ -141,17 +190,20 @@ async function bakeGallery(input, styles, jobs, { outputRoot = root, onProgress 
       }),
     );
     if (failure) throw failure;
-    const output = await publish(galleries, staging, {
+    const published = await publish(galleries, exportFolder, staging, folder, {
       source,
       sourceFile: path.basename(video),
       styles,
       clips,
     });
-    console.log('Published ' + path.relative(root, output) + ' with ' + clips.length + ' SWM files.');
-    return path.basename(output);
+    console.log(
+      'Published ' + path.relative(root, published.assets) + ' with ' + clips.length + ' SWM files.',
+    );
+    console.log('Gallery manifest: ' + path.relative(root, published.gallery) + path.sep + 'gallery.json');
+    return published.id;
   } finally {
     // Remove only the private staging directory and files created by this run.
-    if (path.dirname(staging) === galleries && path.basename(staging).startsWith('.bake-'))
+    if (path.dirname(staging) === exportFolder && path.basename(staging).startsWith('.bake-'))
       await fs.rm(staging, { recursive: true, force: true });
   }
 }

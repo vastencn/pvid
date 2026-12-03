@@ -33,7 +33,13 @@ export function gallerySources(root, readCatalog, fail) {
     });
     if (matches.length !== 1 || (await realpath(directory)) !== directory) return null;
     const name = matches[0].name;
-    return { name, path: join(directory, name), directory, styles: group.styles };
+    return {
+      name,
+      path: join(directory, name),
+      directory,
+      styles: group.styles,
+      sourceStem: group.sourceFolder ?? parse(name).name,
+    };
   }
 
   async function stream(req, res, id) {
@@ -88,6 +94,7 @@ export function gallerySources(root, readCatalog, fail) {
       await crop(source.path, output, start, end);
       status.gallery = await workflow.bakeGallery(output, source.styles, 1, {
         outputRoot: root,
+        sourceStem: source.sourceStem,
         onProgress: (progress) => Object.assign(status, progress, { phase: 'baking' }),
       });
       status.phase = 'complete';

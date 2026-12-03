@@ -54,16 +54,22 @@ function revisionOf(bytes) {
   return '"' + createHash('sha256').update(bytes).digest('hex') + '"';
 }
 
-async function catalog(directory) {
+async function catalog(directory, exports) {
   const children = await readdir(directory, { withFileTypes: true }).catch((error) => {
     if (error.code === 'ENOENT') return null;
     throw error;
   });
   if (!children) return [];
-  const directories = [
-    '',
-    ...children.filter((item) => item.isDirectory() && !item.name.startsWith('.')).map((item) => item.name),
-  ];
+  const folders = children.filter((item) => item.isDirectory() && !item.name.startsWith('.'));
+  const runs = await Promise.all(
+    folders.map(async ({ name }) => {
+      const entries = await readdir(join(directory, name), { withFileTypes: true });
+      return entries
+        .filter((entry) => entry.isDirectory() && /^[1-9]\d*$/.test(entry.name))
+        .map((entry) => name + '/' + entry.name);
+    }),
+  );
+  const directories = ['', ...folders.map(({ name }) => name), ...runs.flat()];
   const galleries = await Promise.all(
     directories.map(async (id) => {
       const base = join(directory, id);
@@ -87,6 +93,11 @@ async function catalog(directory) {
         }
         if (manifest.version !== 1 || !Array.isArray(manifest.clips))
           throw Error('Invalid gallery manifest.');
+        const exported = manifest.exportFolder !== undefined;
+        if (exported && (manifest.exportFolder !== id || !id.includes('/')))
+          throw Error('Invalid gallery export folder.');
+        const assetRoot = exported ? exports : directory;
+        const assetFolder = exported ? join(exports, id) : base;
         const clips = manifest.clips.map(({ title, src }) => {
           if (
             typeof title !== 'string' ||
@@ -94,18 +105,24 @@ async function catalog(directory) {
             typeof src !== 'string' ||
             isAbsolute(src) ||
             /^[a-z][a-z0-9+.-]*:/i.test(src) ||
+            (exported && /[/\\:]/.test(src)) ||
             extname(src).toLowerCase() !== '.swm'
           )
             throw Error('Invalid clip in gallery manifest.');
-          const path = resolve(base, src);
-          if (!inside(directory, path)) throw Error('Clip path is outside the galleries folder.');
-          return { title, id: relative(directory, path).split(sep).join('/') };
+          const path = resolve(assetFolder, src);
+          if (!inside(exported ? assetFolder : directory, path))
+            throw Error('Clip path is outside its asset folder.');
+          return {
+            title,
+            id: (exported ? '@exports/' : '') + relative(assetRoot, path).split(sep).join('/'),
+          };
         });
         return {
           id,
           title: typeof manifest.title === 'string' && manifest.title.trim() ? manifest.title : title,
           source: typeof manifest.source === 'string' ? manifest.source : undefined,
           sourceFile: typeof manifest.sourceFile === 'string' ? manifest.sourceFile : undefined,
+          sourceFolder: exported ? id.split('/')[0] : undefined,
           styles:
             Array.isArray(manifest.styles) && manifest.styles.every((id) => /^[1-9]\d{0,3}$/.test(id))
               ? manifest.styles
@@ -118,7 +135,10 @@ async function catalog(directory) {
     }),
   );
   return galleries.filter(Boolean).sort((a, b) => {
-    const number = (id) => (id === 'gallery-one' ? 1 : /^\d+$/.test(id) ? Number(id) : Infinity);
+    const number = (id) => {
+      const name = id.split('/').at(-1);
+      return id === 'gallery-one' ? 1 : /^\d+$/.test(name) ? Number(name) : Infinity;
+    };
     return number(a.id) - number(b.id) || a.title.localeCompare(b.title, undefined, { numeric: true });
   });
 }
@@ -200,7 +220,7 @@ export function galleryApi(dataRoot) {
       const galleries = join(root, 'galleries');
       const exports = join(root, 'exports');
       const profiles = profileStore(join(root, '.gallery-data', 'profiles.json'));
-      const sources = gallerySources(root, () => catalog(galleries), fail);
+      const sources = gallerySources(root, () => catalog(galleries, exports), fail);
       let assetUpdates = Promise.resolve();
 
       async function readClip(id) {
@@ -211,10 +231,18 @@ export function galleryApi(dataRoot) {
           extname(id).toLowerCase() !== '.swm'
         )
           fail(400, 'Invalid clip path.');
-        const path = resolve(galleries, id);
-        if (!inside(galleries, path)) fail(400, 'Invalid clip path.');
+        const exported = id.startsWith('@exports/');
+        const directory = exported ? exports : galleries;
+        const name = exported ? id.slice('@exports/'.length) : id;
+        if (exported && !/^(?!\.)[^/\\:]+\/[1-9]\d*\/[^/\\:]+$/.test(name))
+          fail(400, 'Invalid batch clip path.');
+        const path = resolve(directory, name);
+        if (!inside(directory, path)) fail(400, 'Invalid clip path.');
         const file = await realpath(path);
-        if (!inside(await realpath(galleries), file)) fail(400, 'Clip is outside the galleries folder.');
+        const confined = await realpath(directory);
+        const assetFolder = exported ? join(confined, dirname(name)) : confined;
+        if (!inside(await realpath(root), confined) || !inside(assetFolder, file))
+          fail(400, 'Clip is outside its asset folder.');
         return { file, bytes: await readFile(file) };
       }
 
@@ -273,7 +301,7 @@ export function galleryApi(dataRoot) {
           fail(403, 'The gallery API is available from the local gallery page.');
         const url = new URL(req.url, 'http://' + host);
         if (url.pathname === '/api/gallery/catalog' && req.method === 'GET')
-          return json(res, 200, await catalog(galleries));
+          return json(res, 200, await catalog(galleries, exports));
         if (url.pathname === '/api/gallery/source' && ['GET', 'HEAD'].includes(req.method))
           return sources.stream(req, res, url.searchParams.get('gallery'));
         if (url.pathname === '/api/gallery/rebakes' && req.method === 'POST')

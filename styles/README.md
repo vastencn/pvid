@@ -8,9 +8,9 @@ npm run bake:gallery -- vids/stacking.mp4 --style 1 --jobs 3
 
 Style 1 contains seven profiles, 1A through 1G. Each stores the project’s bake and render settings, snapshot interval, playback timing, and priority modifiers. The baker maps priority weights and frame ranges onto the new clip. Hand-painted masks and frame paint stay with the original project. When a long clip would exceed 240 snapshots, the run increases its snapshot interval to fit.
 
-A successful run publishes its SWMs and manifest to the next numbered folder under `galleries`. Open the gallery using [start-gallery.bat](../start-gallery.bat) and select the numbered gallery. A failed batch leaves the published galleries intact.
+A successful run stores its SWMs in `exports/<video name>/<gallery number>/` and its manifest in `galleries/<video name>/<gallery number>/gallery.json`. The video name comes from the original filename without its extension. Each run gets its own number so repeated bakes keep earlier outputs. Manual **Export SWM** files go directly into `exports/`. Open the gallery using [start-gallery.bat](../start-gallery.bat) and select the numbered gallery.
 
-For galleries linked to a source in `vids`, set **Crop start** and **Crop end** in the source timeline and choose **Crop & rebake**. The server saves a separate MP4 in `vids` and bakes the same style packs into a new numbered gallery, one profile at a time. To shorten a single baked clip, drag its end handle and choose **Crop end** or **Update file**. SWM6 writes a new terminal keyframe at the cut, so motion into that keyframe may differ slightly from the original. The trim keeps at least one frame.
+For galleries linked to a source in `vids`, set **Crop start** and **Crop end** in the source timeline and choose **Crop & rebake**. The server saves a separate MP4 in `vids` and bakes the same style packs into a new numbered gallery under the original video name, one profile at a time. To shorten a single baked clip, drag its end handle and choose **Crop end** or **Update file**. SWM6 writes a new terminal keyframe at the cut, so motion into that keyframe may differ slightly from the original. The trim keeps at least one frame.
 
 To extract a single profile or create a new pack, use the original editable video projects as input.
 

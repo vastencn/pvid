@@ -106,7 +106,7 @@ export function mountSourceEditor(onComplete) {
       }
       if (job.phase === 'failed') throw Error(job.error);
       progress.max = progress.value = job.total;
-      message.textContent = `Gallery ${job.gallery} is ready with ${job.total} clips.`;
+      message.textContent = `Gallery ${job.gallery.split('/').at(-1)} is ready with ${job.total} clips.`;
       await onComplete(job.gallery);
     } catch (error) {
       message.textContent = error.message;
