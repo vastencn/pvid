@@ -150,7 +150,7 @@
     for (let i = 0; i < cfg.count; i++) avgSpan += app.stagger.blobSpan(i, cfg.count, lo, hi, nf);
     avgSpan /= Math.max(1, cfg.count);
     const savedPct = ref3Stored > 0 ? Math.round((1 - curStored / ref3Stored) * 100) : 0;
-    const estBytes = 96 + (state.grayMode ? 6 : 7) * curStored;
+    const estBytes = 100 + nf + (state.grayMode ? 6 : 7) * curStored;
     const scopeLabel = state.frames.length > 1 ? `${nf} frames` : `est. ${nf}f clip`;
     $('staggerInfo').innerHTML =
       `<b>Span:</b> ${lo === hi ? `${lo}f uniform` : `${lo}→${hi}f spatiotemporal`} (avg ${avgSpan.toFixed(1)}f) · <b>${scopeLabel}:</b> ${curStored.toLocaleString()} recs (${savedPct >= 0 ? `-${savedPct}%` : `+${-savedPct}%`} vs 3f · ${(estBytes / 1024).toFixed(1)} KB)`;
@@ -167,8 +167,8 @@
     const gMin = state.frames.length ? state.bakedGroups : 1,
       gMax = state.frames.length ? state.bakedMaxGroups : 1;
     const stored = app.stagger.storedCount(n, nf, gMin, gMax);
-    const colB = (96 + 7 * stored).toLocaleString(),
-      grayB = (96 + 6 * stored).toLocaleString();
+    const colB = (100 + nf + 7 * stored).toLocaleString(),
+      grayB = (100 + nf + 6 * stored).toLocaleString();
     $('bytes').textContent = state.grayMode ? `${grayB} B (${colB} B)` : `${colB} B / ${grayB} B`;
     let active = 0;
     for (let k = 0; k < state.records.length; k += 4)

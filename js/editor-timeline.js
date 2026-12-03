@@ -5,7 +5,7 @@
 ((app) => {
   const state = app.state;
   const { $, clamp } = app.util;
-  let renderedFrames, trackSignature, rulerDuration, displayedAspect;
+  let renderedFrames, renderedAsset, trackSignature, rulerDuration, displayedAspect;
   let frameButtons = [],
     maskButtons = [],
     priorityTrack,
@@ -238,14 +238,14 @@
     const label = frames.length ? (state.videoFile ? 'Source video' : 'Particle clip') : 'Source image';
     const track = createTrack(label, () => chooseSource(state.selected), true);
     const duration = app.timeline.clipDuration();
-    const position = (index) => (duration ? (frames[index]?.at ?? duration) / duration : Number(index > 0));
+    const position = (index) => (duration ? app.timeline.frameTime(index) / duration : Number(index > 0));
     if (frames.length) {
       frameButtons = frames.map((frame, i) => {
         const button = createSpan('editor-keyframe', `F${i + 1}`, position(i), position(i + 1), () =>
           chooseSource(i),
         );
         button.dataset.frame = i;
-        button.title = `Frame ${i + 1} · ${timeLabel(frame.at)}${frame.data ? ' · Baked' : ''}${frame.paint ? ' · Painted' : ''}`;
+        button.title = `Frame ${i + 1} · ${timeLabel(app.timeline.frameTime(i))}${frame.data ? ' · Baked' : ''}${frame.paint ? ' · Painted' : ''}`;
         button.classList.toggle('is-baked', !!frame.data);
         if (frame.thumb) button.prepend(frame.thumb);
         track.body.append(button);
@@ -325,8 +325,9 @@
       masks.map((m) => [m.id, m.start, m.end]),
       frames.map((f) => [!!f.thumb, !!f.data, !!f.paint]),
     ]);
-    if (frames !== renderedFrames || signature !== trackSignature) {
+    if (frames !== renderedFrames || state.playbackAsset !== renderedAsset || signature !== trackSignature) {
       renderedFrames = frames;
+      renderedAsset = state.playbackAsset;
       trackSignature = signature;
       rebuildTracks(frames, masks);
     }

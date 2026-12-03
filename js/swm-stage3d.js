@@ -401,7 +401,7 @@ globalThis.SWMContainer = (() => {
       const active = playing ? swarm : raw;
       const config = style || (asset && Object.assign(mergedConfig, asset.config, settings));
       if (!config) throw Error('Raw SWM records require render settings');
-      if (playing) active.seekFrame((clipPosition * 1000) / (asset.interval || 1000));
+      if (playing) active.seekFrame(SWMPlayer.cursorAt(asset, clipPosition));
       else active.uploadRawRecords(records);
       const projection = camera.matrices(dims.w, dims.h, direct);
       active.syncUniforms(config, dims, gray ?? asset?.gray ?? false, animTime, projection);

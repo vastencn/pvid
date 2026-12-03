@@ -250,15 +250,7 @@
           this.range,
         );
         const m = app.camera.matrices(d.w, d.h, true);
-        this.swarm.draw(
-          asset,
-          (state.clipPosition * 1000) / (asset.interval || 1000),
-          cfg,
-          d,
-          state.grayMode,
-          t,
-          m,
-        );
+        this.swarm.draw(asset, SWMPlayer.cursorAt(asset, state.clipPosition), cfg, d, state.grayMode, t, m);
         return null;
       }
       gl.useProgram(p.p);

@@ -635,7 +635,7 @@
           (!state.frames.length && cfg.makeHoles ? ` · ${state.holesCleared} adjusted by Make holes` : ''),
       );
       app.controls.log(
-        `${modeTag} Fit ${(Math.sqrt(state.fitError) * 100).toFixed(2)}% RMSE · ${n} blobs · ${96 + n * (state.grayMode ? 6 : 7)} B (keyframe)`,
+        `${modeTag} Fit ${(Math.sqrt(state.fitError) * 100).toFixed(2)}% RMSE · ${n} blobs · ${101 + n * (state.grayMode ? 6 : 7)} B (keyframe)`,
       );
     } catch (e) {
       console.error(e);

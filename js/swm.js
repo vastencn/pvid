@@ -16,14 +16,14 @@
     const gMin = state.frames.length ? state.bakedGroups : 1,
       gMax = state.frames.length ? state.bakedMaxGroups : 1;
     const totalStored = app.stagger.storedCount(n, nf, gMin, gMax);
-    const out = new Uint8Array(96 + (gray ? 6 : 7) * totalStored),
+    const out = new Uint8Array(100 + nf + (gray ? 6 : 7) * totalStored),
       v = new DataView(out.buffer);
-    out.set([83, 87, 77, 53]);
+    out.set([83, 87, 77, 54]);
     const u16 = (o, x) => v.setUint16(o, x, true),
       u32 = (o, x) => v.setUint32(o, x >>> 0, true),
       f = (o, x) => v.setFloat32(o, x, true);
-    u16(4, 5);
-    u16(6, 96);
+    u16(4, 6);
+    u16(6, 100);
     u16(8, Math.min(65535, state.sourceW));
     u16(10, Math.min(65535, state.sourceH));
     u16(12, n);
@@ -58,9 +58,17 @@
     u16(84, d.w);
     u16(86, d.h);
     u32(92, gMin);
+    if (!Number.isFinite(cfg.playSpeed) || cfg.playSpeed < 0.01 || cfg.playSpeed > 100)
+      throw Error('Playback speed must be between 0.01× and 100×');
+    f(96, cfg.playSpeed);
     if (state.frames.length && state.frames.some((fr) => !fr.data || fr.data.length !== state.records.length))
       throw Error('Bake every frame before exporting');
-    let off = 96;
+    for (let j = 0; j < nf; j++) {
+      const speed = state.frames[j]?.speedByte ?? state.playbackAsset?.frameSpeeds[j] ?? 10;
+      if (!Number.isInteger(speed) || speed < 1 || speed > 255) throw Error('Invalid frame speed');
+      out[100 + j] = speed;
+    }
+    let off = 100 + nf;
     const list = state.frames.length ? state.frames.map((fr) => fr.data) : [state.records];
     for (let j = 0; j < list.length; j++) {
       const data = list[j];

@@ -48,6 +48,7 @@ const SwarmBaker = (() => {
     sourceBlur: 0,
     saturation: 1,
     contrast: 1,
+    playSpeed: 1,
     previewFPS: 30,
     temporal: 0.06,
     motionSensitivity: 0.65,

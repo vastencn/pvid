@@ -358,10 +358,11 @@
       : [];
     if (sameClip) {
       // Retain paint when editing sampling or cropping, including equivalent snapshot grids.
-      const paintByTime = new Map(state.frames.filter((f) => f.paint).map((f) => [f.at, f.paint]));
+      const frameByTime = new Map(state.frames.map((frame) => [frame.at, frame]));
       const sameGridSize = oldLen === n;
       next.forEach((frame, i) => {
-        frame.paint = (sameGridSize ? state.frames[i].paint : paintByTime.get(frame.at)) || null;
+        frame.paint = (sameGridSize ? state.frames[i] : frameByTime.get(frame.at))?.paint || null;
+        frame.speedByte = frameByTime.get(frame.at)?.speedByte;
       });
     }
     if (crop) {

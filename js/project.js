@@ -59,7 +59,7 @@
           motionSampleCount: state.motionExtractedCount,
           bakedGroups: state.bakedGroups,
           bakedMaxGroups: state.bakedMaxGroups,
-          recordLayout: 5,
+          recordLayout: 6,
           frames: [],
         });
         for (const frame of state.frames) {
@@ -68,6 +68,7 @@
             samples.push({ t: sample.t, color: await addCanvas(sample.imgColor || sample.img) });
           source.frames.push({
             at: frame.at,
+            speedByte: frame.speedByte ?? state.playbackAsset?.frameSpeeds[source.frames.length] ?? 10,
             color: await addCanvas(frame.imgColor),
             paint: await addLayer(frame.paint),
             samples,
@@ -215,6 +216,7 @@
       requireProject(typeof value === typeof fallback, 'invalid setting ' + key);
       if (typeof value === 'number') {
         requireProject(Number.isFinite(value), 'invalid setting ' + key);
+        if (key === 'playSpeed') requireProject(value >= 0.01 && value <= 100, 'playback speed');
         if (control?.type === 'number' || control?.type === 'range')
           requireProject(
             value >= Number(control.min) - 1e-5 && value <= Number(control.max) + 1e-5,
@@ -257,6 +259,7 @@
         }
         baked = bytes;
         playback = decoded;
+        if (manifest.settings.playSpeed === undefined) settings.playSpeed = decoded.config.playSpeed;
       } catch (error) {
         if (source.type === 'swm')
           throw Error('Could not open the baked SWM. This project has no editable source.');
@@ -320,8 +323,8 @@
             source.crop.height > 0,
           'crop rectangle',
         );
-      // Raw records from projects saved before SWM5 use the previous stagger layout.
-      const restoreRecords = !bakeWarning && source.recordLayout === 5;
+      // Raw records from projects saved before SWM6 use an older layout.
+      const restoreRecords = !bakeWarning && source.recordLayout === 6;
       project.video = new File([asset(source.file)], source.name || 'source-video', {
         type: source.mime || '',
       });
@@ -352,6 +355,10 @@
         requireProject(!flags || (data && flags.length === data.length / 4), 'transition flags');
         project.frames.push({
           at: item.at,
+          speedByte:
+            Number.isInteger(item.speedByte) && item.speedByte >= 1 && item.speedByte <= 255
+              ? item.speedByte
+              : (playback?.frameSpeeds[index] ?? 10),
           imgColor,
           imgGray,
           img: view.gray ? imgGray : imgColor,

@@ -46,7 +46,7 @@
 
   function clipDuration() {
     const asset = state.playbackAsset;
-    if (asset?.interval) return (asset.frames.length * asset.interval) / 1000;
+    if (asset?.interval) return asset.totalDuration;
     if (app.editorTimeline && state.videoDuration) return state.videoDuration;
     return (state.frames.length * state.clipInterval) / 1000;
   }
@@ -81,7 +81,12 @@
     syncTimelinePosition();
   }
 
-  function selectFrame(i, position = state.frames[i]?.at, keepPlaying = false) {
+  function frameTime(i) {
+    if (i >= state.frames.length) return clipDuration();
+    return state.playbackAsset?.frameTimes[i] ?? state.frames[i]?.at ?? clipDuration();
+  }
+
+  function selectFrame(i, position = frameTime(i), keepPlaying = false) {
     if (!state.frames[i]) return;
     if (!keepPlaying) state.clipPlaying = false;
     state.selected = i;
@@ -123,8 +128,8 @@
     const asset = state.playbackAsset;
     if (asset) {
       if (!asset.interval) return asset.frames[0].data;
-      const cursor = (state.clipPosition * 1000) / asset.interval;
-      const frame = Math.min(asset.frames.length - 1, Math.floor(cursor));
+      const cursor = SWMPlayer.cursorAt(asset, state.clipPosition);
+      const frame = Math.min(asset.frames.length - 1, cursor | 0);
       return app.stagger.playbackRecords(pairAt(frame, cursor - frame));
     }
     return state.previewPair ? app.stagger.playbackRecords(state.previewPair) : state.records;
@@ -136,9 +141,11 @@
 
   function applyTimeline() {
     if (!state.frames.length) return;
-    const interval = state.playbackAsset?.interval || state.clipInterval;
-    const q = (state.clipPosition * 1000) / interval;
-    const i = Math.min(state.frames.length - 1, Math.floor(q));
+    const asset = state.playbackAsset;
+    const q = asset?.interval
+      ? SWMPlayer.cursorAt(asset, state.clipPosition)
+      : (state.clipPosition * 1000) / state.clipInterval;
+    const i = Math.min(state.frames.length - 1, q | 0);
     if (app.editorTimeline ? !state.playbackAsset : state.frames.some((f) => !f.data)) {
       if (!app.editorTimeline) return;
       if (i !== state.selected) {
@@ -357,6 +364,7 @@
   app.timeline = {
     clearClip,
     clipDuration,
+    frameTime,
     updateClipUI,
     selectFrame,
     applyTimeline,

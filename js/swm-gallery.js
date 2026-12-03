@@ -80,7 +80,7 @@
 
       const style = { ...asset.config };
       const dims = { w: canvas.width, h: canvas.height };
-      const duration = asset.frames.at(-1).at;
+      const duration = asset.duration;
       let time = 0;
       let start;
       function setButton(action) {
@@ -89,7 +89,7 @@
       }
       function render() {
         gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-        swarm.draw(asset, (time * 1000) / (asset.interval || 1000), style, dims, asset.gray, time);
+        swarm.draw(asset, SWMPlayer.cursorAt(asset, time), style, dims, asset.gray, time);
       }
       function resize() {
         const scale = Math.min(window.devicePixelRatio || 1, 2);

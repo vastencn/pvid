@@ -16,6 +16,7 @@ globalThis.SWMPlayer = (() => {
     pulse: [0, 1],
     turns: [0, 8],
     maxRadius: [0.01, 2],
+    playSpeed: [0.01, 100],
   };
   const from565 = (color) =>
     (Math.round(((color >> 11) * 255) / 31) << 16) |
@@ -179,7 +180,7 @@ ${SWARM_BODY}
     const v = new DataView(a.buffer, a.byteOffset, a.byteLength);
     const magic = String.fromCharCode(...a.subarray(0, 4)),
       gray = a[78] === 1;
-    if (a.length < 96 || magic !== 'SWM5') throw Error('Not a SWM5 asset');
+    if (a.length < 100 || magic !== 'SWM6') throw Error('Not a SWM6 asset');
     const u16 = (o) => v.getUint16(o, true),
       u32 = (o) => v.getUint32(o, true),
       f = (o) => v.getFloat32(o, true);
@@ -193,13 +194,13 @@ ${SWARM_BODY}
       groups > 31 ||
       maxGroups < groups ||
       maxGroups > 31 ||
-      u16(4) !== 5 ||
-      u16(6) !== 96 ||
+      u16(4) !== 6 ||
+      u16(6) !== 100 ||
       !nf ||
       nf > 2000 ||
       (nf > 1 && !dt)
     )
-      throw Error('Invalid SWM5 keyframe header');
+      throw Error('Invalid SWM6 keyframe header');
     let n = u16(12),
       w = u16(8),
       h = u16(10),
@@ -229,8 +230,8 @@ ${SWARM_BODY}
       a[79] > 12
     )
       throw Error('Invalid or unsupported dimensions, particle counts or mode');
-    if (a.length !== 96 + (gray ? 6 : 7) * storedCount(n, nf, groups, maxGroups))
-      throw Error('Invalid SWM5 record length');
+    if (a.length !== 100 + nf + (gray ? 6 : 7) * storedCount(n, nf, groups, maxGroups))
+      throw Error('Invalid SWM6 record length');
     let next = {
       count: n,
       inner: u16(14),
@@ -256,6 +257,7 @@ ${SWARM_BODY}
       [64, 'pulse'],
       [68, 'turns'],
       [88, 'maxRadius'],
+      [96, 'playSpeed'],
     ]) {
       const val = f(o);
       const [min, max] = parameterRanges[k];
@@ -266,7 +268,27 @@ ${SWARM_BODY}
     if (!Number.isFinite(depth)) throw Error('Invalid SWM depth');
     next.depthSpread = depth > 0 || Object.is(depth, -0) ? clamp(Math.abs(depth), 0, 10) : 2.2;
     next.blurRadius = 0;
-    let off = 96;
+    const frameSpeeds = a.slice(100, 100 + nf);
+    const frameRates = new Float64Array(nf);
+    const frameTimes = new Float64Array(nf + 1);
+    const baseSec = dt / 1000;
+    const globalSpeed = next.playSpeed;
+    let uniformSpeed = true;
+    for (let j = 0; j < nf; j++) {
+      const byte = frameSpeeds[j];
+      if (!byte) throw Error('Invalid SWM6 frame speed');
+      uniformSpeed &&= byte === frameSpeeds[0];
+    }
+    for (let j = 0; j < nf; j++) {
+      const byte = frameSpeeds[j];
+      const localSpeed = byte * 0.1 * globalSpeed;
+      // Exact uniform boundaries keep ordinary 1× exports on the source snapshot grid.
+      frameTimes[j + 1] = uniformSpeed
+        ? ((j + 1) * dt) / 1000 / localSpeed
+        : frameTimes[j] + baseSec / localSpeed;
+      if (baseSec > 0) frameRates[j] = 1 / (frameTimes[j + 1] - frameTimes[j]);
+    }
+    let off = 100 + nf;
     const decoded = [],
       decodedFlags = [];
     for (let j = 0; j < nf; j++) {
@@ -293,7 +315,8 @@ ${SWARM_BODY}
       decodedFlags.push(flags);
     }
     const frames = decoded.map((data, i) => ({
-      at: (i * dt) / 1000,
+      at: frameTimes[i],
+      speedByte: frameSpeeds[i],
       img: null,
       imgColor: null,
       imgGray: null,
@@ -305,6 +328,11 @@ ${SWARM_BODY}
     return {
       frames,
       interval: dt,
+      duration: frameTimes[Math.max(0, nf - 1)],
+      totalDuration: frameTimes[nf],
+      frameSpeeds,
+      frameRates,
+      frameTimes,
       gray,
       config: next,
       width: w,
@@ -314,6 +342,23 @@ ${SWARM_BODY}
       bakedMaxGroups: maxGroups,
       intervalCache: null,
     };
+  }
+
+  function cursorAt(asset, seconds) {
+    const nf = asset.frames.length;
+    if (nf <= 1 || !(seconds > 0)) return 0;
+    const times = asset.frameTimes;
+    const lastIdx = nf - 1;
+    if (seconds >= times[lastIdx]) return lastIdx;
+    let lo = 0,
+      hi = lastIdx;
+    while (lo + 1 < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (times[mid] <= seconds) lo = mid;
+      else hi = mid;
+    }
+    const spanSec = times[lo + 1] - times[lo];
+    return spanSec > 0 ? lo + (seconds - times[lo]) / spanSec : lo;
   }
 
   function scheduleFor(asset) {
@@ -430,19 +475,47 @@ ${SWARM_BODY}
       cursor = clamp(Number.isFinite(frameCursor) ? frameCursor : 0, 0, nf - 1);
       const f = cursor | 0;
       if (frame === f) return;
-      const stepForward = f === frame + 1;
+      const prev = frame,
+        delta = f - prev;
       frame = f;
       const color = gray ? grayByte : rgb565;
       const endsF = sched.ends[f],
         startsF = sched.starts[f];
-      if (stepForward) {
-        const active = sched.frameCohorts[f];
-        for (let i = 0; i < active.length; i++) {
-          writeRange(active[i].lo, active[i].hi, f, nf, frames, endsF, startsF, color);
+      if (prev >= 0 && delta > 0 && delta < asset.bakedGroups && f < nf - 1) {
+        for (let s = prev + 1; s <= f; s++) {
+          const active = sched.frameCohorts[s];
+          for (let i = 0; i < active.length; i++) {
+            writeRange(active[i].lo, active[i].hi, f, nf, frames, endsF, startsF, color);
+          }
         }
       } else {
         writeRange(0, count, f, nf, frames, endsF, startsF, color);
       }
+    }
+
+    function advance(dt, scale = 1) {
+      if (!asset || !Number.isFinite(dt) || !Number.isFinite(scale) || dt <= 0 || scale <= 0) return cursor;
+      const lastIdx = asset.frames.length - 1;
+      if (lastIdx <= 0 || cursor >= lastIdx) return cursor;
+      const rates = asset.frameRates;
+      let rem = dt * scale,
+        cur = cursor;
+      while (rem > 0 && cur < lastIdx) {
+        const idx = cur | 0;
+        const rate = rates[idx];
+        if (rate <= 0) break;
+        const room = idx + 1 - cur;
+        const step = rem * rate;
+        if (step < room) {
+          cur += step;
+          rem = 0;
+        } else {
+          rem -= room / rate;
+          cur = idx + 1;
+        }
+      }
+      seek(cur < lastIdx ? cur : lastIdx);
+      return cursor;
     }
 
     function reserve(size) {
@@ -494,6 +567,7 @@ ${SWARM_BODY}
         if (rStart >= 0) addDirty(rStart, rEnd);
       },
       seek,
+      advance,
       clear() {
         asset = undefined;
         sched = undefined;
@@ -661,6 +735,7 @@ ${SWARM_BODY}
       loadAsset: instances.loadAsset,
       clear: instances.clear,
       seekFrame: instances.seek,
+      advance: instances.advance,
       uploadRawRecords: instances.uploadRawRecords,
       syncUniforms,
       dispose() {
@@ -804,6 +879,7 @@ ${SWARM_BODY}
 
   return {
     parseSWM,
+    cursorAt,
     createSwarm,
     createInstances,
     createNativeSwarm,
