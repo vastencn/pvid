@@ -86,23 +86,46 @@
           </div>
         </div>
         <section class="clip-timeline" aria-label="Clip timeline" hidden>
-          <div class="timeline-scrub">
-            <input
-              class="timeline-seek"
-              type="range"
-              min="0"
-              step="any"
-              value="0"
-              aria-label="Playback position"
-            />
+          <div class="timeline-toolbar">
+            <div class="timeline-zoom" role="group" aria-label="Timeline zoom">
+              <button class="timeline-zoom-out" type="button" title="Zoom out" aria-label="Zoom out">
+                <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <circle cx="10" cy="10" r="6" />
+                  <path d="m15 15 5 5M7 10h6" />
+                </svg>
+              </button>
+              <button class="timeline-zoom-in" type="button" title="Zoom in" aria-label="Zoom in">
+                <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <circle cx="10" cy="10" r="6" />
+                  <path d="m15 15 5 5M7 10h6m-3-3v6" />
+                </svg>
+              </button>
+              <output class="timeline-zoom-value">Fit</output>
+            </div>
             <output class="timeline-time"></output>
+          </div>
+          <div class="timeline-scroll">
+            <div class="timeline-sheet">
+              <div class="timeline-axis">
+                <div class="timeline-ruler">
+                  <div class="timeline-ticks" aria-hidden="true"></div>
+                  <input
+                    class="timeline-seek"
+                    type="range"
+                    min="0"
+                    step="any"
+                    value="0"
+                    aria-label="Playback position"
+                  />
+                </div>
+                <div class="timeline-speed"></div>
+                <div class="timeline-head" aria-hidden="true"></div>
+              </div>
+            </div>
           </div>
           <p class="timeline-hint">
             Drag a box on empty space to select frames. Drag selected points up to lengthen them.
           </p>
-          <div class="timeline-scroll">
-            <div class="timeline-speed"></div>
-          </div>
           <label class="timeline-global">
             <span>Global speed</span>
             <input class="timeline-global-speed" type="range" min="-100" max="100" step="1" value="0" />

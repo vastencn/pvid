@@ -2,6 +2,8 @@ import './speed-track.js';
 import { openProfileDialog } from './gallery-profiles.js';
 
 const seconds = new Intl.NumberFormat(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const zoomLevels = [1, 2, 4, 8, 16, 32];
+const clamp = (value, min, max) => Math.max(min, Math.min(value, max));
 
 export function mountTimeline(
   tile,
@@ -16,26 +18,90 @@ export function mountTimeline(
   const globalSpeed = panel.querySelector('.timeline-global-speed');
   const globalValue = panel.querySelector('.timeline-global-value');
   const graph = panel.querySelector('.timeline-speed');
+  const scroller = panel.querySelector('.timeline-scroll');
+  const sheet = panel.querySelector('.timeline-sheet');
+  const axis = panel.querySelector('.timeline-axis');
+  const ticks = panel.querySelector('.timeline-ticks');
+  const zoomOut = panel.querySelector('.timeline-zoom-out');
+  const zoomIn = panel.querySelector('.timeline-zoom-in');
+  const zoomValue = panel.querySelector('.timeline-zoom-value');
   const speedTrack = createSpeedTrack({
     frameSpeed: (frame) => asset.frameSpeeds[frame],
     setFrameSpeeds: setSpeeds,
+    atFrameStart: true,
   });
   const duration = () => asset.totalDuration;
   let position = 0;
   let built = false;
+  let zoomIndex = 0;
+  let scrubPointer;
   panel.id = 'clip-timeline-' + index;
   panel.setAttribute('aria-label', title + ' timeline');
   scrubber.setAttribute('aria-label', title + ' playback position');
   toggle.setAttribute('aria-label', 'Timeline for ' + title);
   toggle.setAttribute('aria-controls', panel.id);
   toggle.disabled = !duration();
-  graph.style.setProperty('--frames', asset.frames.length);
+  zoomOut.disabled = true;
 
-  function sync(value) {
+  const fractionAt = (value) => (duration() ? clamp(value / duration(), 0, 1) : 0);
+  const pixelAt = (value) => axis.offsetLeft + axis.clientWidth * fractionAt(value);
+
+  function keepVisible(x) {
+    const left = scroller.scrollLeft;
+    const right = left + scroller.clientWidth;
+    if (x < left) scroller.scrollLeft = x - 12;
+    else if (x > right) scroller.scrollLeft = x - scroller.clientWidth + 12;
+  }
+
+  function sync(value, playing = false) {
+    const previous = position;
     position = value;
     if (panel.hidden) return;
     scrubber.value = value;
+    axis.style.setProperty('--playhead-position', 100 * fractionAt(value) + '%');
     time.value = seconds.format(value) + ' / ' + seconds.format(duration()) + ' s';
+    if (playing) {
+      const previousX = pixelAt(previous);
+      const left = scroller.scrollLeft;
+      if (previousX >= left && previousX <= left + scroller.clientWidth) keepVisible(pixelAt(value));
+    }
+  }
+
+  function renderRuler() {
+    if (panel.hidden || !duration() || !axis.clientWidth) return;
+    const target = (duration() * 74) / axis.clientWidth;
+    const unit = 10 ** Math.floor(Math.log10(target));
+    const step = unit * [1, 2, 5, 10].find((value) => unit * value >= target);
+    const marks = document.createDocumentFragment();
+    function mark(value, end = false) {
+      const tick = document.createElement('span');
+      tick.style.left = 100 * fractionAt(value) + '%';
+      tick.textContent = Number(value.toPrecision(5)) + ' s';
+      tick.classList.toggle('is-end', end);
+      marks.append(tick);
+    }
+    mark(0);
+    const endGap = (duration() * 63) / axis.clientWidth;
+    for (let i = 1; i * step < duration() - endGap; i++) mark(i * step);
+    mark(duration(), true);
+    ticks.replaceChildren(marks);
+  }
+
+  function zoomBy(direction) {
+    const next = clamp(zoomIndex + direction, 0, zoomLevels.length - 1);
+    if (next === zoomIndex) return;
+    const width = scroller.clientWidth;
+    const left = scroller.scrollLeft;
+    const cursorX = pixelAt(position);
+    const anchor = cursorX >= left && cursorX <= left + width ? cursorX - left : width / 2;
+    const ratio = clamp((left + anchor - axis.offsetLeft) / Math.max(1, axis.clientWidth), 0, 1);
+    zoomIndex = next;
+    sheet.style.setProperty('--timeline-width', 100 * zoomLevels[next] + '%');
+    scroller.scrollLeft = axis.offsetLeft + ratio * axis.clientWidth - anchor;
+    zoomOut.disabled = next === 0;
+    zoomIn.disabled = next === zoomLevels.length - 1;
+    zoomValue.value = next ? zoomLevels[next] + '×' : 'Fit';
+    renderRuler();
   }
 
   function refreshTiming() {
@@ -49,6 +115,7 @@ export function mountTimeline(
       return;
     }
     speedTrack.mount(graph, asset.frames, (frame) => asset.frameTimes[frame] / duration());
+    renderRuler();
     built = true;
     sync(position);
   }
@@ -59,12 +126,41 @@ export function mountTimeline(
     if (!panel.hidden && !built) refreshTiming();
     else sync(position);
   };
-  scrubber.oninput = () => seek(scrubber.valueAsNumber);
+  scrubber.oninput = () => {
+    seek(scrubber.valueAsNumber);
+    keepVisible(pixelAt(position));
+  };
+  function scrub(event) {
+    const rect = axis.getBoundingClientRect();
+    seek(duration() * clamp((event.clientX - rect.left) / rect.width, 0, 1));
+  }
+  scrubber.onpointerdown = (event) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    scrubber.focus({ preventScroll: true });
+    scrubPointer = event.pointerId;
+    scrubber.setPointerCapture(event.pointerId);
+    scrub(event);
+  };
+  scrubber.onpointermove = (event) => {
+    if (event.pointerId === scrubPointer) scrub(event);
+  };
+  scrubber.onpointerup = (event) => {
+    if (event.pointerId === scrubPointer) scrub(event);
+    scrubPointer = undefined;
+  };
+  scrubber.onpointercancel = scrubber.onlostpointercapture = () => {
+    scrubPointer = undefined;
+  };
+  zoomOut.onclick = () => zoomBy(-1);
+  zoomIn.onclick = () => zoomBy(1);
   globalSpeed.oninput = () => setGlobalSpeed(10 ** (globalSpeed.valueAsNumber / 100));
   panel.querySelector('.timeline-reset').onclick = () => {
     resetSpeeds();
     panel.querySelector('.timeline-status').textContent = 'File timing restored.';
   };
   panel.querySelector('.timeline-update').onclick = () => openProfileDialog('update-file', profile);
-  return { sync, refreshTiming };
+  const resize = new ResizeObserver(renderRuler);
+  resize.observe(scroller);
+  return { sync, refreshTiming, dispose: () => resize.disconnect() };
 }

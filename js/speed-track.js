@@ -1,7 +1,7 @@
 // Draw and edit the local duration multiplier for each baked keyframe.
 'use strict';
 
-globalThis.createSpeedTrack = ({ frameSpeed, setFrameSpeeds, busy = () => false }) => {
+globalThis.createSpeedTrack = ({ frameSpeed, setFrameSpeeds, busy = () => false, atFrameStart = false }) => {
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
   const minSpeed = 1;
   const maxSpeed = 255;
@@ -42,7 +42,9 @@ globalThis.createSpeedTrack = ({ frameSpeed, setFrameSpeeds, busy = () => false 
     body.append(guide, svg, marquee);
 
     const speeds = frames.map((_, i) => frameSpeed(i));
-    const xs = frames.map((_, i) => 50 * (position(i) + position(i + 1)));
+    const xs = frames.map((_, i) =>
+      atFrameStart ? 100 * position(i) : 50 * (position(i) + position(i + 1)),
+    );
     let active = Math.min(anchor, frames.length - 1);
     let drag, box;
     const nodes = frames.map((_, i) => {

@@ -55,10 +55,11 @@ import { mountTimeline } from './gallery-timeline.js';
     home.setAttribute('aria-label', 'Reset camera for ' + title);
     gallery.append(tile);
 
-    let gl, observer, raf, camera;
+    let gl, observer, raf, camera, timeline;
     function dispose() {
       cancelAnimationFrame(raf);
       observer?.disconnect();
+      timeline?.dispose();
       camera?.dispose();
       gl?.getExtension('WEBGL_lose_context')?.loseContext();
     }
@@ -79,7 +80,6 @@ import { mountTimeline } from './gallery-timeline.js';
       let start;
       let looping = false;
       let ended = false;
-      let timeline;
       let savedTiming = { frameSpeeds: asset.frameSpeeds, playSpeed: asset.config.playSpeed };
       const dots = tile.querySelector('[data-spec="dots"]');
       const length = tile.querySelector('[data-spec="length"]');
@@ -107,7 +107,7 @@ import { mountTimeline } from './gallery-timeline.js';
           dotCount = totalDots;
           dots.textContent = formatNumber.format(dotCount);
         }
-        timeline?.sync(time);
+        timeline?.sync(time, raf !== undefined);
       }
       function resize() {
         const scale = Math.min(window.devicePixelRatio || 1, 2);
