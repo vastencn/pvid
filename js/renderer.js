@@ -492,7 +492,7 @@
     const asset = !state.baking && state.playbackAsset;
     if (pair && !asset) state.backend.pair(pair.a, pair.b, pair.mix);
     const animationTime = asset?.interval ? state.clipPosition + (state.clipPlaying ? 0 : t) : t;
-    state.backend.render(asset ? asset.frames[0].data : state.records, animationTime, d, true, asset || null);
+    state.backend.render(state.records, animationTime, d, true, asset || null);
     $('renderDim').textContent = `${d.w} × ${d.h} native · ${state.grayMode ? 'gray8' : 'rgb565'}`;
     drawCenters();
     state.dirty = false;

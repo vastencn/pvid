@@ -117,7 +117,7 @@
   }
 
   function pairAt(i, mix) {
-    const playback = state.playbackAsset || state;
+    const playback = state.playbackAsset ? app.swm.editorPlayback(state.playbackAsset) : state;
     if (i < playback.frames.length - 1) return { ...app.stagger.intervalPair(i, playback), mix };
     const records = playback.frames[i].data;
     return { a: records, b: records, mix: 0 };
@@ -127,7 +127,7 @@
     if (state.baking) return state.records;
     const asset = state.playbackAsset;
     if (asset) {
-      if (!asset.interval) return asset.frames[0].data;
+      if (!asset.interval) return app.swm.unpackAssetFrames(asset)[0].data;
       const cursor = SWMPlayer.cursorAt(asset, state.clipPosition);
       const frame = Math.min(asset.frames.length - 1, cursor | 0);
       return app.stagger.playbackRecords(pairAt(frame, cursor - frame));

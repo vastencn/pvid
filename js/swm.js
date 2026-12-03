@@ -100,6 +100,54 @@
   }
 
   const read = SWMPlayer.parseSWM;
+  const editorPlaybacks = new WeakMap();
+
+  function unpackAssetFrames(asset) {
+    const cached = editorPlaybacks.get(asset);
+    if (cached) return cached.frames;
+    const n = asset.config.count,
+      gray = asset.gray;
+    const frames = asset.frames.map((packed, i) => {
+      const data = new Uint32Array(n * 4),
+        flags = new Uint8Array(n);
+      for (let id = 0; id < n; id++) {
+        const p = id * 2,
+          k = id * 4,
+          w0 = packed[p],
+          w1 = packed[p + 1],
+          r = w1 & 255,
+          c = (w1 >>> 8) & 65535;
+        data[k] = w0 & 65535;
+        data[k + 1] = w0 >>> 16;
+        data[k + 2] = r;
+        data[k + 3] = gray ? c * 0x010101 : app.images.packRGB(app.images.from565(c));
+        flags[id] = w1 >>> 24;
+      }
+      return {
+        at: asset.frameTimes[i],
+        speedByte: asset.frameSpeeds[i],
+        img: null,
+        imgColor: null,
+        imgGray: null,
+        paint: null,
+        data,
+        flags,
+        error: null,
+      };
+    });
+    editorPlaybacks.set(asset, {
+      frames,
+      bakedGroups: asset.bakedGroups,
+      bakedMaxGroups: asset.bakedMaxGroups,
+      intervalCache: null,
+    });
+    return frames;
+  }
+
+  function editorPlayback(asset) {
+    unpackAssetFrames(asset);
+    return editorPlaybacks.get(asset);
+  }
 
   function setBaked(bytes, asset = bytes ? read(bytes) : null) {
     state.bakedSWM = bytes;
@@ -113,9 +161,9 @@
     return state.bakedSWM && state.playbackAsset?.gray === gray ? state.bakedSWM : encode(gray);
   }
 
-  function decode(buffer) {
-    const asset = read(buffer);
-    const { frames, interval, gray, width: w, height: h, renderHeight: rh } = asset;
+  function decode(buffer, asset = read(buffer)) {
+    const frames = unpackAssetFrames(asset);
+    const { interval, gray, width: w, height: h, renderHeight: rh } = asset;
     const nf = frames.length;
     app.timeline.clearClip(true);
     setBaked(new Uint8Array(buffer), asset);
@@ -180,6 +228,8 @@
     download,
     decode,
     read,
+    unpackAssetFrames,
+    editorPlayback,
     setBaked,
     exportBytes,
   };

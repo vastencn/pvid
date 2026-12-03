@@ -241,6 +241,7 @@
     requireProject(Number.isInteger(width) && Number.isInteger(height), 'media dimensions');
     let baked = null,
       playback = null,
+      unpackedFrames = null,
       bakeWarning = '';
     if (manifest.baked != null) {
       try {
@@ -257,6 +258,7 @@
         } else if (source.type === 'image') {
           requireProject(matches && decoded.frames.length === 1, 'baked SWM does not match the image');
         }
+        if (source.type === 'video') unpackedFrames = app.swm.unpackAssetFrames(decoded);
         baked = bytes;
         playback = decoded;
         if (manifest.settings.playSpeed === undefined) settings.playSpeed = decoded.config.playSpeed;
@@ -345,10 +347,10 @@
           motionSamples.push({ t: sample.t, imgColor, imgGray, img: view.gray ? imgGray : imgColor });
         }
         const data =
-          playback?.frames[index].data ||
+          unpackedFrames?.[index].data ||
           (restoreRecords && item.records != null ? await records(item.records) : null);
         const flags =
-          playback?.frames[index].flags ||
+          unpackedFrames?.[index].flags ||
           (restoreRecords && item.flags != null
             ? new Uint8Array(await asset(item.flags).arrayBuffer())
             : null);
@@ -411,7 +413,7 @@
   function applyProject(project) {
     const { source, view, settings, baked, playback, masks, modifiers, frames } = project;
     if (source.type === 'swm') {
-      app.swm.decode(baked.buffer);
+      app.swm.decode(baked.buffer, playback);
     } else {
       Object.assign(state.cfg, settings);
       state.grayMode = view.gray;

@@ -18,10 +18,6 @@ globalThis.SWMPlayer = (() => {
     maxRadius: [0.01, 2],
     playSpeed: [0.01, 100],
   };
-  const from565 = (color) =>
-    (Math.round(((color >> 11) * 255) / 31) << 16) |
-    (Math.round((((color >> 5) & 63) * 255) / 63) << 8) |
-    Math.round(((color & 31) * 255) / 31);
 
   const SWARM_BODY = `if(teleport&&ra>0.&&rb>0.){if(f<1./3.){f*=3.;rb=0.;}else if(f<2./3.){gl_Position=vec4(2.,2.,2.,1.);gl_PointSize=0.;return;}else{f=(f-2./3.)*3.;ra=0.;}}
 else if(ra>0.&&rb==0.){f=clamp(f*span,0.,1.);}else if(ra==0.&&rb>0.){f=clamp(f*span-(span-1.),0.,1.);}
@@ -95,11 +91,8 @@ void main(){
   vec3 ca=unpackColor(aBlob.z>>16u),cb=unpackColor(aBlob.w&65535u);
   float elapsed=mod(uFrameCursor-float(meta&1023u),1024.);
   float f=clamp(elapsed/max(1.,span),0.,1.);
-  // Zero span is a lossless static record, including the decoded RGB888 color.
   if(span==0.){
-    bc=ac;rb=ra;span=1.;f=0.;
-    ca=vec3((aBlob.y>>16u)&255u,(aBlob.y>>8u)&255u,aBlob.y&255u)/255.;
-    cb=ca;
+    bc=ac;rb=ra;cb=ca;span=1.;f=0.;
   }
 ${SWARM_BODY}
 `;
@@ -289,42 +282,30 @@ ${SWARM_BODY}
       if (baseSec > 0) frameRates[j] = 1 / (frameTimes[j + 1] - frameTimes[j]);
     }
     let off = 100 + nf;
-    const decoded = [],
-      decodedFlags = [];
+    const frames = [];
     for (let j = 0; j < nf; j++) {
-      const data = j ? decoded[j - 1].slice() : new Uint32Array(n * 4),
-        flags = new Uint8Array(n);
+      // Each blob occupies two words: XY, then radius, file-native color, and transition flag.
+      const packed = j ? frames[j - 1].slice() : new Uint32Array(n * 2);
       for (let i = 0; i < n; i++) {
-        if (!scheduled(i, j, groups, maxGroups, nf, n)) continue;
-        const k = i * 4;
+        const p = i * 2;
+        if (!scheduled(i, j, groups, maxGroups, nf, n)) {
+          packed[p + 1] &= 0x00ffffff;
+          continue;
+        }
         const xx = u16(off),
           yy = u16(off + 2);
-        flags[i] = xx >> 12;
-        if (flags[i] > 1 || yy >> 12) throw Error('Unsupported transition flags');
-        const x = Math.round(((xx & 4095) * 65535) / 4095),
-          y = Math.round(((yy & 4095) * 65535) / 4095),
+        const flag = xx >>> 12;
+        if (flag > 1 || yy >>> 12) throw Error('Unsupported transition flags');
+        const x = (((xx & 4095) * 65535 + 2047) / 4095) | 0,
+          y = (((yy & 4095) * 65535 + 2047) / 4095) | 0,
           r = a[off + 4],
-          c = gray ? a[off + 5] * 0x010101 : from565(u16(off + 5));
+          c = gray ? a[off + 5] : u16(off + 5);
         off += gray ? 6 : 7;
-        data[k] = x;
-        data[k + 1] = y;
-        data[k + 2] = c ? r : 0;
-        data[k + 3] = c;
+        packed[p] = (x | (y << 16)) >>> 0;
+        packed[p + 1] = ((c ? r : 0) | (c << 8) | (flag << 24)) >>> 0;
       }
-      decoded.push(data);
-      decodedFlags.push(flags);
+      frames.push(packed);
     }
-    const frames = decoded.map((data, i) => ({
-      at: frameTimes[i],
-      speedByte: frameSpeeds[i],
-      img: null,
-      imgColor: null,
-      imgGray: null,
-      paint: null,
-      data,
-      flags: decodedFlags[i],
-      error: null,
-    }));
     return {
       frames,
       interval: dt,
@@ -340,7 +321,6 @@ ${SWARM_BODY}
       renderHeight: rh,
       bakedGroups: groups,
       bakedMaxGroups: maxGroups,
-      intervalCache: null,
     };
   }
 
@@ -407,7 +387,6 @@ ${SWARM_BODY}
       (Math.round(((rgb >>> 16) * 31) / 255) << 11) |
       (Math.round((((rgb >>> 8) & 255) * 63) / 255) << 5) |
       Math.round(((rgb & 255) * 31) / 255);
-    const grayByte = (rgb) => rgb & 255;
 
     function addDirty(start, end) {
       if (end <= start) return;
@@ -426,32 +405,36 @@ ${SWARM_BODY}
       dirtyCount++;
     }
 
-    function writeRange(lo, hi, f, nf, frames, endsF, startsF, color) {
+    function writeRange(lo, hi, f, nf, frames, endsF, startsF) {
+      const frameF = frames[f];
       for (let id = lo; id < hi; id++) {
         const k = id * 4,
+          p = id * 2,
           end = endsF[id];
         let a0, a1, a2, a3;
         if (end === nf) {
-          const record = frames[f].data;
-          a0 = xy(record, k);
-          a1 = record[k + 3];
-          a2 = record[k + 2];
+          const w1 = frameF[p + 1];
+          a0 = frameF[p];
+          a1 = 0;
+          a2 = ((w1 & 255) | (((w1 >>> 8) & 65535) << 16)) >>> 0;
           a3 = 0;
         } else {
           const start = startsF[id];
-          const a = frames[start].data;
+          const a = frames[start];
+          const aw1 = a[p + 1];
           if (f < start) {
-            a0 = xy(a, k);
-            a1 = a[k + 3];
-            a2 = a[k + 2];
+            a0 = a[p];
+            a1 = 0;
+            a2 = ((aw1 & 255) | (((aw1 >>> 8) & 65535) << 16)) >>> 0;
             a3 = 0;
           } else {
-            const b = frames[end].data;
-            const meta = (start & 1023) | ((end - start) << 10) | ((frames[end].flags[id] ? 1 : 0) << 15);
-            a0 = xy(a, k);
-            a1 = xy(b, k);
-            a2 = (a[k + 2] | (b[k + 2] << 8) | (color(a[k + 3]) << 16)) >>> 0;
-            a3 = (color(b[k + 3]) | (meta << 16)) >>> 0;
+            const b = frames[end];
+            const bw1 = b[p + 1];
+            const meta = (start & 1023) | ((end - start) << 10) | ((bw1 >>> 24) << 15);
+            a0 = a[p];
+            a1 = b[p];
+            a2 = ((aw1 & 255) | ((bw1 & 255) << 8) | (((aw1 >>> 8) & 65535) << 16)) >>> 0;
+            a3 = (((bw1 >>> 8) & 65535) | (meta << 16)) >>> 0;
           }
         }
         if (data[k] !== a0 || data[k + 1] !== a1 || data[k + 2] !== a2 || data[k + 3] !== a3) {
@@ -469,7 +452,6 @@ ${SWARM_BODY}
       const {
         frames,
         config: { count },
-        gray,
       } = asset;
       const nf = frames.length;
       cursor = clamp(Number.isFinite(frameCursor) ? frameCursor : 0, 0, nf - 1);
@@ -478,18 +460,17 @@ ${SWARM_BODY}
       const prev = frame,
         delta = f - prev;
       frame = f;
-      const color = gray ? grayByte : rgb565;
       const endsF = sched.ends[f],
         startsF = sched.starts[f];
       if (prev >= 0 && delta > 0 && delta < asset.bakedGroups && f < nf - 1) {
         for (let s = prev + 1; s <= f; s++) {
           const active = sched.frameCohorts[s];
           for (let i = 0; i < active.length; i++) {
-            writeRange(active[i].lo, active[i].hi, f, nf, frames, endsF, startsF, color);
+            writeRange(active[i].lo, active[i].hi, f, nf, frames, endsF, startsF);
           }
         }
       } else {
-        writeRange(0, count, f, nf, frames, endsF, startsF, color);
+        writeRange(0, count, f, nf, frames, endsF, startsF);
       }
     }
 
@@ -553,11 +534,10 @@ ${SWARM_BODY}
           rEnd = 0;
         for (let k = 0; k < records.length; k += 4) {
           const a0 = xy(records, k),
-            a1 = records[k + 3],
-            a2 = records[k + 2];
-          if (data[k] !== a0 || data[k + 1] !== a1 || data[k + 2] !== a2 || data[k + 3] !== 0) {
+            a2 = (records[k + 2] | (rgb565(records[k + 3]) << 16)) >>> 0;
+          if (data[k] !== a0 || data[k + 1] !== 0 || data[k + 2] !== a2 || data[k + 3] !== 0) {
             data[k] = a0;
-            data[k + 1] = a1;
+            data[k + 1] = 0;
             data[k + 2] = a2;
             data[k + 3] = 0;
             if (rStart < 0) rStart = k;
