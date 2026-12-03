@@ -123,6 +123,7 @@ async function catalog(directory, exports) {
           source: typeof manifest.source === 'string' ? manifest.source : undefined,
           sourceFile: typeof manifest.sourceFile === 'string' ? manifest.sourceFile : undefined,
           sourceFolder: exported ? id.split('/')[0] : undefined,
+          multipliers: manifest.multipliers,
           styles:
             Array.isArray(manifest.styles) && manifest.styles.every((id) => /^[1-9]\d{0,3}$/.test(id))
               ? manifest.styles

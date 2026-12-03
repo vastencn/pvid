@@ -8,12 +8,14 @@ const { pathToFileURL } = require('node:url');
 const { spawn } = require('node:child_process');
 const { once } = require('node:events');
 const { setTimeout: delay } = require('node:timers/promises');
+const { bakeMultipliers, multiplierOptions } = require('./scripts/bake-multipliers.cjs');
 
 const usage = `Usage: node headless.cjs <input> <output.swmp|output.swm> [--bake] [--profile <file.json>]
 
 Input can be a project (.swmp), a baked asset (.swm), an image, or a video.
 --bake refits the editable source. SWM output bakes automatically if needed.
 --profile loads a fresh video with the saved style settings and without source paint masks.
+--min-stagger-multiplier <n>, --max-stagger-multiplier <n>, --blobs-multiplier <n> scale the bake settings (default 1).
 Set SWM_BROWSER to the path of an Edge, Chrome, or Chromium executable.
 Choose a new output filename. Requires Node.js 22 or newer.`;
 
@@ -109,7 +111,7 @@ async function exportFile(client, output, size) {
   }
 }
 
-async function run(input, output, rebake, styleProfile) {
+async function run(input, output, rebake, styleProfile, multipliers) {
   await fs.access(input);
   const format = path.extname(output).toLowerCase();
   if (format !== '.swmp' && format !== '.swm') throw Error('Output must end in .swmp or .swm');
@@ -187,14 +189,15 @@ async function run(input, output, rebake, styleProfile) {
       const project = window.swmDemo.project;
       const input = document.getElementById('headlessInput').files[0];
       const profile = ${JSON.stringify(styleProfile ?? null)};
+      const multipliers = ${JSON.stringify(multipliers)};
       if (profile) await project.loadProfileVideo(input, profile);
       else await project.load(input);
-      if (${rebake}) await project.bake();
+      if (${rebake}) await project.bake(multipliers);
       if (${format === '.swm'}) {
         try {
           window.headlessOutput = project.exportBake();
         } catch {
-          await project.bake();
+          await project.bake(multipliers);
           window.headlessOutput = project.exportBake();
         }
       } else window.headlessOutput = await project.save();
@@ -223,15 +226,22 @@ async function main() {
   const [input, output, ...options] = args;
   let rebake = false,
     profile;
+  const overrides = {};
   for (let i = 0; i < options.length; i++) {
     if (options[i] === '--bake' && !rebake) rebake = true;
     else if (options[i] === '--profile' && !profile && options[i + 1]) {
       profile = JSON.parse(await fs.readFile(options[++i], 'utf8'));
+    } else if (Object.hasOwn(multiplierOptions, options[i])) {
+      overrides[multiplierOptions[options[i]]] = Number(options[++i]);
     } else throw Error(usage);
   }
   if (!input || !output) throw Error(usage);
   if (typeof WebSocket === 'undefined') throw Error('Node.js 22 or newer is required');
-  await run(path.resolve(input), path.resolve(output), rebake, profile);
+  const multipliers = bakeMultipliers(overrides);
+  const scaled = Object.values(multipliers).some((value) => value !== 1);
+  if (scaled && path.extname(input).toLowerCase() === '.swm')
+    throw Error('An editable source is required to rebake with multipliers.');
+  await run(path.resolve(input), path.resolve(output), rebake || scaled, profile, multipliers);
 }
 
 main().catch((error) => {

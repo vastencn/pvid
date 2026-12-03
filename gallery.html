@@ -42,6 +42,26 @@
             <label
               >Crop end <input data-source="end" type="range" min="0" step="any" /><output></output
             ></label>
+            <fieldset class="source-multipliers">
+              <legend>Bake multipliers</legend>
+              <label
+                >Min stagger steps
+                <input data-multiplier="minStagger" type="range" step="any" value="1" /><output
+                  >1×</output
+                ></label
+              >
+              <label
+                >Max stagger steps
+                <input data-multiplier="maxStagger" type="range" step="any" value="1" /><output
+                  >1×</output
+                ></label
+              >
+              <label
+                >Maximum blobs <input data-multiplier="blobs" type="range" step="any" value="1" /><output
+                  >1×</output
+                ></label
+              >
+            </fieldset>
             <button type="button" class="source-crop" disabled>Crop &amp; rebake</button>
           </div>
         </div>

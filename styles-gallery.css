@@ -610,6 +610,17 @@ button.settings-export:hover {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
+
+.source-multipliers {
+  margin: 0.5rem 0 0;
+  padding: 0;
+  min-width: 0;
+  border: 0;
+}
+
+.source-multipliers label {
+  grid-template-columns: 8rem minmax(0, 1fr) 5.25rem;
+}
 .source-range span {
   grid-column: 2;
   height: 0.4rem;

@@ -4,6 +4,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { projectProfile } = require('./style-profile.cjs');
+const { bakeMultipliers, multiplierOptions } = require('./bake-multipliers.cjs');
 
 const root = path.resolve(__dirname, '..');
 const usage = `Usage:
@@ -12,6 +13,7 @@ const usage = `Usage:
   node scripts/bake-gallery.cjs export-profile <video.swmp> <profile.json>
 
 Repeated --style arguments include multiple packs in one new numbered gallery.
+Use --min-stagger-multiplier, --max-stagger-multiplier, or --blobs-multiplier to scale each profile.
 Defaults to Style 1 and one headless browser. Use Node.js 22 or newer.`;
 
 function styleId(value) {
@@ -65,11 +67,15 @@ async function readPack(style) {
   );
 }
 
-function bake(input, output, profile) {
+function bake(input, output, profile, multipliers) {
+  const overrides = Object.entries(multiplierOptions).flatMap(([flag, key]) => [
+    flag,
+    String(multipliers[key]),
+  ]);
   return new Promise((resolve, reject) => {
     const job = spawn(
       process.execPath,
-      [path.join(root, 'headless.cjs'), input, output, '--bake', '--profile', profile],
+      [path.join(root, 'headless.cjs'), input, output, '--bake', '--profile', profile, ...overrides],
       { stdio: 'inherit', windowsHide: true },
     );
     job.once('error', reject);
@@ -146,8 +152,9 @@ async function bakeGallery(
   input,
   styles,
   jobs,
-  { outputRoot = root, onProgress = () => {}, sourceStem } = {},
+  { outputRoot = root, onProgress = () => {}, sourceStem, multipliers } = {},
 ) {
+  const factors = bakeMultipliers(multipliers);
   const video = path.resolve(input);
   await fs.access(video);
   const profiles = (await Promise.all(styles.map((id) => readPack(styleId(id))))).flat();
@@ -180,7 +187,7 @@ async function bakeGallery(
             const label = clips[index].title;
             onProgress({ index: index + 1, total: profiles.length, label, completed });
             console.log('Baking ' + label);
-            await bake(video, output, profile.input);
+            await bake(video, output, profile.input, factors);
             const asset = globalThis.SWMPlayer.parseSWM(await fs.readFile(output));
             if (!asset.frames.some((frame) => frame.some((word, i) => i % 2 && word & 255)))
               throw Error('The bake did not produce any visible particles.');
@@ -196,6 +203,7 @@ async function bakeGallery(
       source,
       sourceFile: path.basename(video),
       styles,
+      multipliers: factors,
       clips,
     });
     console.log(
@@ -219,15 +227,17 @@ async function main([input, ...args]) {
     return writeJson(output, await projectProfile(project, path.basename(output, '.json'), titleOf(project)));
   }
   const styles = [];
+  const multipliers = {};
   let jobs = 1;
   while (args.length) {
     const option = args.shift();
     const value = args.shift();
     if (option === '--style' && value) styles.push(styleId(value));
     else if (option === '--jobs' && /^[1-7]$/.test(value)) jobs = Number(value);
+    else if (Object.hasOwn(multiplierOptions, option)) multipliers[multiplierOptions[option]] = Number(value);
     else throw Error(usage);
   }
-  await bakeGallery(input, [...new Set(styles.length ? styles : ['1'])], jobs);
+  await bakeGallery(input, [...new Set(styles.length ? styles : ['1'])], jobs, { multipliers });
 }
 
 module.exports = { bakeGallery };

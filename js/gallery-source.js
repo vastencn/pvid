@@ -18,7 +18,11 @@ export function mountSourceEditor(onComplete) {
   const message = dialog.querySelector('[role="status"]');
   const progress = dialog.querySelector('progress');
   const close = dialog.querySelector('button');
-  const [playhead, startInput, endInput] = timeline.querySelectorAll('input');
+  const [playhead, startInput, endInput] = timeline.querySelectorAll('[data-source]');
+  const multiplierInputs = [...timeline.querySelectorAll('[data-multiplier]')];
+  const values = () =>
+    Object.fromEntries(multiplierInputs.map((input) => [input.dataset.multiplier, input.valueAsNumber]));
+  let savedMultipliers;
   let group,
     duration = 0,
     start = 0,
@@ -34,7 +38,16 @@ export function mountSourceEditor(onComplete) {
     }
     selection.style.setProperty('--start', (100 * start) / duration + '%');
     selection.style.setProperty('--end', (100 * end) / duration + '%');
-    crop.disabled = end < start + minimum - 1e-8 || (start === 0 && end === duration);
+    const changed = multiplierInputs.some(
+      (input) => input.valueAsNumber !== savedMultipliers[input.dataset.multiplier],
+    );
+    crop.disabled = end < start + minimum - 1e-8 || (start === 0 && end === duration && !changed);
+  }
+
+  function showMultiplier(input) {
+    const label = Number(input.valueAsNumber.toPrecision(3)) + '×';
+    input.nextElementSibling.value = label;
+    input.setAttribute('aria-valuetext', label);
   }
 
   function select(next) {
@@ -61,6 +74,15 @@ export function mountSourceEditor(onComplete) {
     start = 0;
     for (const input of [playhead, startInput, endInput]) input.max = duration;
     playhead.value = 0;
+    for (const input of multiplierInputs) {
+      const stored = group.multipliers?.[input.dataset.multiplier];
+      const value = Number.isFinite(stored) && stored > 0 ? stored : 1;
+      input.min = Math.min(0.1, value);
+      input.max = Math.max(3, value);
+      input.value = value;
+      showMultiplier(input);
+    }
+    savedMultipliers = values();
     status.textContent = group.sourceFile || group.source;
     timeline.hidden = false;
     sync();
@@ -88,6 +110,13 @@ export function mountSourceEditor(onComplete) {
     video.currentTime = end;
     sync();
   };
+  for (const input of multiplierInputs) {
+    input.oninput = () => {
+      input.value = Number(input.valueAsNumber.toPrecision(3));
+      showMultiplier(input);
+      sync();
+    };
+  }
 
   dialog.oncancel = (event) => {
     if (close.disabled) event.preventDefault();
@@ -157,11 +186,12 @@ export function mountSourceEditor(onComplete) {
   };
   crop.onclick = () => {
     video.pause();
+    const range = start > 0 || end < duration ? { start, end } : {};
     void runBake({
       action: 'Crop & rebake',
       endpoint: 'rebakes',
-      payload: { gallery: group.id, start, end },
-      preparing: 'Creating the cropped video…',
+      payload: { gallery: group.id, ...range, multipliers: values() },
+      preparing: range.start !== undefined ? 'Creating the cropped video…' : 'Preparing the source video…',
       cropping: true,
     });
   };

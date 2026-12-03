@@ -610,8 +610,17 @@
     app.timeline.selectFrame(0);
   }
 
-  async function bake() {
+  async function bake(multipliers) {
     if (isBusy() || !state.source) throw Error('No editable source is available to bake');
+    if (multipliers && Object.values(multipliers).some((value) => value !== 1)) {
+      const { cfg } = state;
+      const scaled = (value, factor, minimum, maximum) => clamp(Math.round(value * factor), minimum, maximum);
+      cfg.count = scaled(cfg.count, multipliers.blobs, 1, 1024);
+      cfg.updateGroups = scaled(cfg.updateGroups, multipliers.minStagger, 3, 31);
+      cfg.maxUpdateGroups = scaled(cfg.maxUpdateGroups, multipliers.maxStagger, cfg.updateGroups, 31);
+      state.budgetBaseBlobs = scaled(state.budgetBaseBlobs, multipliers.blobs, 1, 1024);
+      app.controls.syncInputs();
+    }
     const previous = state.bakedSWM;
     await app.timeline.bakeAll();
     if (!state.bakedSWM || state.bakedSWM === previous) throw Error($('status').textContent);

@@ -4,6 +4,7 @@ import { createReadStream } from 'node:fs';
 import { readdir, realpath, rm, stat } from 'node:fs/promises';
 import { extname, join, parse } from 'node:path';
 import workflow from '../scripts/bake-gallery.cjs';
+import multiplierTools from '../scripts/bake-multipliers.cjs';
 
 const formats = new Map([
   ['.mp4', 'video/mp4'],
@@ -84,13 +85,24 @@ export function gallerySources(root, readCatalog, fail) {
     input.pipe(res);
   }
 
-  async function start({ gallery, start, end } = {}) {
-    if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end < start + 0.04 - 1e-8)
+  async function start({ gallery, start, end, multipliers } = {}) {
+    const shouldCrop = start !== undefined || end !== undefined;
+    if (
+      shouldCrop &&
+      (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end < start + 0.04 - 1e-8)
+    )
       fail(400, 'Select at least 0.04 seconds of source video.');
+    let factors;
+    try {
+      factors = multiplierTools.bakeMultipliers(multipliers);
+    } catch (error) {
+      fail(400, error.message);
+    }
     const source = await find(gallery);
     if (!source) fail(404, 'No source video is linked to this gallery.');
-    job = newJob('cropping');
-    void rebake(job, source, start, end);
+    job = newJob(shouldCrop ? 'cropping' : 'preparing');
+    if (shouldCrop) void rebake(job, source, start, end, factors);
+    else void bake(job, source.path, source.styles, 1, source.sourceStem, factors);
     return job;
   }
 
@@ -109,11 +121,12 @@ export function gallerySources(root, readCatalog, fail) {
     return { id: randomUUID(), phase };
   }
 
-  async function bake(status, input, styles, workers, sourceStem) {
+  async function bake(status, input, styles, workers, sourceStem, multipliers) {
     try {
       status.gallery = await workflow.bakeGallery(input, styles, workers, {
         outputRoot: root,
         sourceStem,
+        multipliers,
         onProgress: (progress) => Object.assign(status, progress, { phase: 'baking' }),
       });
       status.phase = 'complete';
@@ -123,7 +136,7 @@ export function gallerySources(root, readCatalog, fail) {
     }
   }
 
-  async function rebake(status, source, start, end) {
+  async function rebake(status, source, start, end, multipliers) {
     const name = parse(source.name).name.slice(0, 100) + '-crop-' + status.id + '.mp4';
     const output = join(source.directory, name);
     try {
@@ -134,7 +147,7 @@ export function gallerySources(root, readCatalog, fail) {
       status.phase = 'failed';
       return;
     }
-    await bake(status, output, source.styles, 1, source.sourceStem);
+    await bake(status, output, source.styles, 1, source.sourceStem, multipliers);
   }
 
   function status(id) {
