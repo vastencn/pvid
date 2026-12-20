@@ -19,7 +19,8 @@
     const tiles = new Float64Array(tilesWide * Math.ceil(h / tileSize));
     let mass = 0;
     for (let y = 0; y < h; y++) {
-      const row = Math.round((h > 1 ? y / (h - 1) : 0.5) * (refH - 1)) * refW;
+      // Prepared reference buffers are bottom-up; sweep slices follow image rows.
+      const row = Math.round((h > 1 ? 1 - y / (h - 1) : 0.5) * (refH - 1)) * refW;
       for (let x = 0; x < w; x++) {
         const i = y * w + x;
         const from = row + Math.round((w > 1 ? x / (w - 1) : 0.5) * (refW - 1));
@@ -123,11 +124,12 @@
       cy = y;
     const path = [];
     for (let f = start; f < end; f++) {
-      const flow = app.motionField.sampleFlow(f, cx, cy);
+      // Flow is top-down; cone coordinates use bottom-up Y.
+      const flow = app.motionField.sampleFlow(f, cx, 1 - cy);
       if (!flow) return f === start ? [x, y] : null;
       if (flow.occ > 0.68) return null;
       cx = clamp(cx + flow.vx, 0, 1);
-      cy = clamp(cy + flow.vy, 0, 1);
+      cy = clamp(cy - flow.vy, 0, 1);
       path.push([cx, cy]);
     }
     const slack = Math.max(1.25, Math.hypot(w, h) * 0.02);
@@ -142,7 +144,7 @@
   function samplePathIsClear(a, b, probes, colorA, colorB) {
     for (const { t, w, h, raw, rgb } of probes) {
       const x = Math.round(((a[0] + (b[0] - a[0]) * t) / 65535) * (w - 1));
-      const y = Math.round(((a[1] + (b[1] - a[1]) * t) / 65535) * (h - 1));
+      const y = Math.round((1 - (a[1] + (b[1] - a[1]) * t) / 65535) * (h - 1));
       const k = (y * w + x) * 4;
       const foreground = state.grayMode ? raw[k] : Math.max(raw[k], raw[k + 1], raw[k + 2]);
       if (foreground <= cfg.blackCutoff) return false;
