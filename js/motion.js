@@ -123,7 +123,7 @@
     if (maxTotalPx < 0.75) return null;
 
     const startX = (originRec[0] / 65535) * (w0 - 1),
-      startY = (originRec[1] / 65535) * (h0 - 1);
+      startY = (1 - originRec[1] / 65535) * (h0 - 1);
     let curX = startX,
       curY = startY;
     const baseRNorm = (originRec[2] / 255) * cfg.maxRadius;
@@ -132,7 +132,7 @@
 
     if (traj && !traj.occluded) {
       const predX = traj.x * (w0 - 1),
-        predY = traj.y * (h0 - 1);
+        predY = (1 - traj.y) * (h0 - 1);
       if (Math.hypot(predX - startX, predY - startY) <= maxTotalPx + 1) {
         const last = chainImgs[chainImgs.length - 1];
         let bestX = Math.round(predX),
@@ -259,7 +259,7 @@
     }
 
     const nx = w0 > 1 ? curX / (w0 - 1) : 0.5,
-      ny = h0 > 1 ? curY / (h0 - 1) : 0.5;
+      ny = h0 > 1 ? 1 - curY / (h0 - 1) : 0.5;
     if (!app.candidates.isForeground(nx, ny)) return null;
 
     // Estimate local scale expansion/contraction for growing/shrinking features
@@ -347,7 +347,7 @@
     let worst = 0;
     for (const { t, w, h, raw, rgb } of samples) {
       const x = ((a[0] + dx * t) / 65535) * (w - 1),
-        y = ((a[1] + dy * t) / 65535) * (h - 1);
+        y = (1 - (a[1] + dy * t) / 65535) * (h - 1);
       const radius = Math.max(1, Math.min(4, Math.round(Math.min(w, h) * 0.018)));
       let best = 1,
         fg = 0,

@@ -12,7 +12,7 @@
     const { w, h, raw, rgb } = mImg,
       shortSide = Math.min(w, h),
       cx = bxNorm * (w - 1),
-      cy = byNorm * (h - 1),
+      cy = (1 - byNorm) * (h - 1),
       vicinityPx = clamp(Math.round(Math.max(rNorm * shortSide * 1.45, shortSide * 0.055)), 3, 22),
       r2Max = vicinityPx * vicinityPx,
       [br, bg, bb] = app.images.unpackRGB(packedColor),

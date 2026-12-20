@@ -612,19 +612,19 @@
     return { vx: ff.vx[k], vy: ff.vy[k], occ: ff.occ[k] };
   }
 
-  // Integrate a blob's trajectory across [startFrame .. endFrame] using the precomputed dense Motion Layer.
+  // Accept and return bottom-up blob coordinates; sampling the image flow uses top-down Y.
   function traceTrajectory(startFrame, endFrame, startXNorm, startYNorm) {
     if (startFrame >= endFrame) return null;
     let cx = startXNorm,
       cy = startYNorm,
       maxOcc = 0;
     for (let f = startFrame; f < endFrame; f++) {
-      const s = sampleFlow(f, cx, cy);
+      const s = sampleFlow(f, cx, 1 - cy);
       if (!s) return null;
       if (s.occ > maxOcc) maxOcc = s.occ;
       if (s.occ > 0.72) return { x: cx, y: cy, occluded: true, occludedAt: f, occ: maxOcc };
       cx = clamp(cx + s.vx, 0, 1);
-      cy = clamp(cy + s.vy, 0, 1);
+      cy = clamp(cy - s.vy, 0, 1);
     }
     return { x: cx, y: cy, occluded: false, occludedAt: -1, occ: maxOcc };
   }
